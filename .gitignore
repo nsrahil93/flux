@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+Runtime/
+*.app/
+*.zip
+
+# Local data, secrets and logins (never commit)
+.env
+.env.*
+hermes-home/
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+data/
+profiles/
+receipts/
+
+# Python and OS noise
+__pycache__/
+*.pyc
+.DS_Store
+*.log

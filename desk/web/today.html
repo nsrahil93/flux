@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Flux · Practice</title>
+<style>
+:root{--ink:#121c34;--navy:#162845;--muted:#515e6d;--stroke:#d3ccc3;--warm:#fcf9f4;--paper:#fffefd;--amber:#c4963c;--note:#fff4d6;--warn:#a63323;--blue:#164e8e;--serif:Georgia,'Times New Roman',serif;--radius:10px}
+*{box-sizing:border-box}body{margin:0;font:16px/1.48 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--warm);font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit}button,a{touch-action:manipulation}button,.btn{display:inline-flex;justify-content:center;align-items:center;gap:9px;min-height:44px;background:transparent;border:1px solid #92887c;cursor:pointer;font-size:16px;font-weight:530;border-radius:7px;padding:8px 19px;text-decoration:none;color:var(--ink);line-height:1.25}button:hover,.btn:hover{background:#f6f1e9;border-color:var(--ink)}button:active{transform:translateY(1px)}button:disabled{opacity:.6;cursor:default;transform:none}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #3770ba;outline-offset:3px}
+.primary{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:610}.primary:hover{background:#234574}.primary[aria-pressed=true]{background:var(--navy);box-shadow:0 0 0 2px #dbe6f6}.apply:disabled{background:#eeeae4;color:#62646a;border-color:var(--stroke);opacity:1}button[aria-pressed=true]:not(.primary){background:#e4ebf5;border-color:var(--blue)}button[aria-pressed=false].muted{background:transparent;color:var(--ink);border-color:var(--stroke)}.plain{border-color:transparent;background:none;padding-inline:7px}.link{text-decoration:underline;text-underline-offset:3px;border:0;min-height:36px;padding:3px 0;font-size:15px}.link:hover,.plain:hover{background:none;color:var(--blue);border-color:transparent}
+svg{display:block;flex:none;width:21px;height:21px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linejoin:round;stroke-linecap:round}h1,h2,h3,p,blockquote{margin:0}h1,h2,h3{font-family:var(--serif);letter-spacing:-.038em;line-height:1.1;font-weight:650}h1{font-size:clamp(44px,5.05vw,65px)}h2{font-size:clamp(28px,2.9vw,39px)}h3{font-size:clamp(24px,2.45vw,31px)}header{border-bottom:1px solid var(--stroke)}.top,main,footer{width:min(1160px,93%);margin:0 auto}.top{height:73px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px}.brand{display:flex;align-items:center;gap:9px;justify-self:start;font-size:26px;font-weight:780;letter-spacing:-1.25px;color:var(--ink);text-decoration:none;white-space:nowrap}.brand svg{width:46px;height:34px}.nav,.row,.bar,.actions,.heading,.headline,.proof,.tools,.buttons,.intro,.foot,.split{display:flex;align-items:center;gap:14px}.nav{align-self:stretch;gap:clamp(16px,3.4vw,48px)}.nav button{border:0;border-radius:0;font-size:17px;padding-inline:10px;position:relative}.nav button[aria-current=page]{font-weight:660}.nav button[aria-current=page]:after{content:"";position:absolute;inset:auto 0 5px;height:3px;background:var(--blue)}.tools{justify-self:end;gap:8px}.tools .sep{border-left:1px solid var(--stroke);height:27px}.tools svg{width:23px;height:23px}.intro,.split,.foot{justify-content:space-between}.intro{margin:33px 0 28px;padding:0 5px;gap:20px}.intro p{margin-top:8px;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:17px}.badge{font-size:13px;color:#544839;background:#f4efe6;border:1px solid #e3d9c8;border-radius:6px;padding:2px 9px;display:inline-block;white-space:nowrap}.punct{color:#cc4a33}.actions,.buttons,.row,.bar,.split{flex-wrap:wrap}.actions{justify-content:flex-end;gap:13px}.actions button{min-height:46px}.layout{display:grid;grid-template-columns:minmax(0,1.73fr) minmax(330px,1fr);align-items:start;gap:22px}.paper,.panel,.tip{background:var(--paper);border:1px solid var(--stroke);border-radius:var(--radius)}.paper{padding:0 28px}.decision{padding:25px 4px 27px}.decision+.decision{border-top:1px solid var(--stroke)}.heading{align-items:flex-start;gap:21px}.heading>svg{margin-top:4px;width:35px;height:35px;stroke-width:1.65}.heading p{margin-top:5px;font-size:17px}.headline{justify-content:space-between;align-items:flex-start;gap:10px}.amount{font:650 clamp(30px,3vw,40px)/1.08 var(--serif);letter-spacing:-1.4px;overflow-wrap:anywhere}.quote{margin:18px 0 5px;background:var(--note);border-left:5px solid var(--amber);padding:12px 21px;border-radius:0 7px 7px 0;font:italic 23px/1.35 var(--serif);letter-spacing:-.3px;overflow-wrap:anywhere}.proof{min-height:35px;margin:3px 0 10px;font-size:15px;font-weight:440;gap:9px;padding:2px 0;border:0;text-decoration:underline;text-decoration-color:#b4b1ad;text-underline-offset:4px;text-align:left;justify-content:start}.proof:hover{color:var(--blue);background:none}.proof svg{width:18px;height:18px}.buttons{gap:12px;margin-top:19px}.buttons button{padding-inline:19px}.buttons .plain{padding-inline:6px;gap:4px}.buttons .plain svg{width:16px}.buttons .primary svg,.check{stroke-width:3.1}.stack{display:grid;gap:20px;min-width:0}.summary{padding:19px 22px 24px}.panel h3,.tip h3,.cardtitle{display:flex;align-items:center;gap:13px}.panel h3 svg{width:27px;height:27px;stroke-width:3.5}.lines{margin:19px 0 24px;border-top:1px solid var(--stroke)}.entry{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:13px 3px;border-bottom:1px solid var(--stroke)}.apply{width:100%;font:600 21px/1.2 var(--serif);min-height:48px}.apply:disabled{background:#3e4c65;color:white;opacity:1}.tip{padding:20px 23px 25px;background:#fff9e9;border-color:#e5d7b8}.tip h3{gap:9px}.tip h3 span{color:#af771e;font:normal 36px/0.9 var(--serif);padding-top:7px}.tip p,.panel p{margin:12px 0 18px}.tip p:last-child,.panel p:last-child{margin-bottom:0}.tip .link{display:flex;margin:10px 0 0}.quiet,.foot,.sub,.when{font-size:14px;color:var(--muted);line-height:1.48}.foot{margin:21px 0 32px;padding:0 4px;flex-wrap:wrap;gap:5px 14px}.foot .link{font-size:14px}.when{font-size:14px}.sub{margin-top:8px}.explain,.notice,.delta{background:#eff3f8;border-radius:7px;padding:16px 18px;margin:15px 0 0;line-height:1.52}.notice{margin:0 0 18px;display:flex;gap:15px;align-items:center;justify-content:space-between;flex-wrap:wrap}.alert,.delta{color:var(--warn);background:#fff0e9}.delta{margin:18px 0 14px;border:1px solid #e6b19e}.delta>p{margin:6px 0}.compare{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:12px 0 4px;color:var(--ink)}.compare>div{padding:12px;background:var(--paper);border:1px solid #e9d6ca;border-radius:6px}.compare strong{font:600 20px/1.35 var(--serif);display:block;margin:6px 0}.compare button{font-size:14px;padding:7px 11px;min-height:40px;text-align:left;margin-top:9px}.stopped,.danger{color:var(--warn)}.receipt{padding:23px 5px;border-bottom:1px solid var(--stroke);overflow-wrap:anywhere}.receipt:last-child{border-bottom:0}.receipt h3{font-size:26px}.receipt p{margin:9px 0}.receipt .buttons{margin-top:10px}.receipt .when{margin-top:7px}.strong{font-weight:620}.receipt .why{border-left:3px solid #c8593a;padding-left:11px;font-size:15px}.receipt .cardtitle{gap:10px;align-items:flex-start}.cardtitle svg{margin-top:4px}.setting{display:flex;justify-content:space-between;align-items:center;gap:22px;padding:22px 0}.setting+.setting{border-top:1px solid var(--stroke)}.setting h3{font-size:24px;margin-bottom:7px}.setting button{flex-shrink:0}.setting p{max-width:540px}.wide{padding:26px}.wide p{margin:12px 0;max-width:60ch}
+dialog{max-width:min(540px,94%);border:1px solid var(--stroke);border-radius:13px;padding:25px 27px;background:var(--paper);color:var(--ink);box-shadow:0 22px 120px #18294138;width:100%}dialog::backdrop{background:#0f192951}dialog .split{flex-wrap:nowrap}dialog p{margin:12px 0}dialog label{display:block;font-size:15px;font-weight:600}dialog input:not([type=checkbox]),select{display:block;border-radius:6px;padding:10px 12px;border:1px solid #aaa294;font:inherit;background:var(--paper);width:100%;margin:5px 0 13px}dialog input[type=checkbox]{width:18px;height:18px;vertical-align:middle}dialog .fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}dialog .buttons{justify-content:flex-end}.hidden{display:none!important}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.source{padding:12px;background:var(--warm);white-space:pre-wrap;overflow-wrap:anywhere}.source mark{background:var(--note)}.sm{font-size:14px}.mobilebar{display:none}.pad{padding:24px}.clean{margin:8px 0 0;padding-left:22px}.clean li+li{margin-top:6px}.summary .why{margin:13px 0 0}.dim{color:var(--muted)}
+@media(max-width:1000px){.top,main,footer{width:94%}.top{gap:8px}.nav{gap:12px}.intro .actions{gap:8px}.intro .actions button{padding-inline:10px;font-size:15px}.layout{grid-template-columns:minmax(0,1.58fr) minmax(290px,1fr);gap:15px}.paper{padding:0 18px}.decision{padding:21px 0}.heading{gap:13px}.heading>svg{width:28px;height:28px}.summary,.tip{padding:17px}.buttons{gap:8px}.buttons button{padding-inline:12px;font-size:15px}.quote{font-size:21px;padding-inline:13px}.brand{font-size:22px;gap:6px}.brand svg{width:37px}.tools .plain{font-size:15px}}
+@media(max-width:790px){.top{display:flex;flex-wrap:wrap;height:auto;gap:0;justify-content:space-between;padding-top:7px}.nav{width:100%;order:3;justify-content:space-around;gap:3px}.nav button{font-size:15px;min-height:48px;flex:1;padding-inline:5px}.nav button[aria-current=page]:after{bottom:0}.intro{margin:20px 0 16px;padding:0;flex-wrap:wrap;gap:13px}.intro p{margin-top:7px;font-size:15px}.layout{grid-template-columns:minmax(0,1fr)}.actions button{min-height:43px}.stack{gap:15px}.tip{order:-1}.summary{scroll-margin-bottom:105px}.mobilebar{position:sticky;bottom:0;z-index:4;display:flex;background:var(--warm);gap:12px;justify-content:space-between;align-items:center;padding:10px 2px;border-top:1px solid var(--stroke);box-shadow:0 -6px 10px #14223605}.mobilebar button{flex:1}.mobilebar .link{font-size:14px}.foot{margin:12px 0 18px}.nav button,.tools button{font-weight:550}.setting{flex-wrap:wrap;gap:12px}.heading p{font-size:16px}.amount{font-size:30px}.brand{font-size:22px}.quote{margin-top:14px}.tip p{margin-top:7px}.headline .heading{gap:10px}.intro h1{font-size:42px}}
+@media(max-width:480px){.top,main,footer{width:92%}.intro p{gap:6px}.headline{flex-wrap:wrap;gap:6px}.buttons .plain{padding:4px 0;min-height:36px}.buttons{margin-top:15px}.heading>svg{width:25px;height:25px}.quote{font-size:19px}.compare{grid-template-columns:1fr}.intro h1{font-size:39px}.tools .sep{display:none}.tools .plain{font-size:14px;gap:5px}.tools{gap:1px}.brand{gap:5px;letter-spacing:-.9px}.brand svg{width:32px}.buttons button{min-height:44px}.decision h2{font-size:26px}dialog{padding:18px}dialog .fields{grid-template-columns:1fr}.badge{font-size:12px}.paper{padding:0 15px}.foot{font-size:13px}}
+@media(min-width:791px) and (max-height:820px){
+.top{height:62px}.intro{margin:20px 0 19px}.intro h1{font-size:49px}.intro p{margin-top:5px;font-size:16px}.decision{padding:20px 3px}.decision h2{font-size:32px}.buttons{margin-top:14px}.quote{margin:13px 0 4px;padding:9px 16px;font-size:22px}.proof{margin:0 0 6px}.summary,.tip{padding:17px 21px 20px}.stack{gap:16px}.lines{margin:15px 0 18px}.entry{padding:10px 2px}.foot{margin:9px 0 16px}.heading p{margin-top:3px}.tip p{margin:8px 0 13px}.tip h3{font-size:27px}.nav button{height:100%}
+}
+.nav button{height:100%}.mobilebar .link{padding:6px}.stamp{font-size:14px}.heading>div{min-width:0}.intro p{max-width:63ch}
+@media(max-width:790px){.mobilebar .link{min-width:0}.buttons button{font-size:15px}}
+.apply:disabled{background:#eeeae4;color:#62646a;border-color:var(--stroke);opacity:1}.buttons [aria-pressed=false]{font-weight:550}
+button.property{font-weight:600;min-height:32px;cursor:pointer;padding:4px 10px}button.property:hover{background:#e7e0d3}.foot .ready{color:#215d53}.checkrow{display:flex;align-items:flex-start;gap:16px;margin-top:12px;border-top:1px solid var(--stroke);padding-top:12px}.checkrow b{color:#226251;font-size:14px}.checkrow p{margin:4px 0;font-size:15px}.checkrow strong{font-size:16px}dialog{max-height:88dvh;overflow:auto}
+.resume{background:#eef4f1;border:1px solid #ccded5;color:#163e36}.resume button{color:#174b42;white-space:nowrap}.resume p{margin:3px 0 0}.decision{scroll-margin-top:18px}.resume+div{margin-top:15px}@media(max-width:620px){.resume{align-items:flex-start;flex-wrap:wrap}.resume button{padding-left:0}}
+</style>
+</head>
+<body>
+<header><div class="top">
+<a href="#today" class="brand" aria-label="Flux practice home"><svg viewBox="0 0 46 34" aria-hidden="true"><path stroke-width="6" d="M4 8 16 28 40 4"/><path stroke-width="3.8" d="m14 6 8 12L31 8"/><circle cx="38" cy="25" r="4.2" fill="#ce4d37" stroke="none"/></svg>Flux</a>
+<nav class="nav" aria-label="Main"><button class="plain" data-go="today">Today</button><button class="plain" data-go="receipts">Receipts</button><button class="plain" data-go="preferences">Preferences</button></nav>
+<div class="tools"><button id="mac" data-do="mac" class="plain"></button><span class="sep"></span><button data-do="options" id="options" class="plain" aria-label="About Flux practice"></button></div>
+</div></header>
+<main id="app"></main><footer id="foot"></footer><div class="sr" aria-live="polite" id="status"></div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const paths={
+ tick:'<path d="m3 12 6 6L21 5"/>',arrow:'<path d="M3 12h17m-7-7 7 7-7 7"/>',next:'<path d="m8 4 8 8-8 8"/>',reset:'<path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/>',
+ calendar:'<rect x="3" y="5" width="18" height="17" rx="2"/><path d="M3 10h18M8 2v6m8-6v6"/>',
+ copy:'<rect x="8" y="3" width="13" height="16" rx="2"/><path d="M5 7H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2M11 8h7m-7 4h7"/>',
+ file:'<path d="M5 2h9l5 5v15H5zM14 2v6h5"/>',
+ mac:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v4m-5 0h10"/>',
+ gear:'<circle cx="12" cy="12" r="3.5"/><path d="m10 2-.6 2.5-2 .9L5 4.2 2.8 7 4 9.5 3.4 11 1 12v2l2.8 1 .8 1.8-1 2 2.6 2.1 2.4-1.1 1.4.5.8 2.2h3l.7-2.6 1.8-.8 2.4 1.2 2-2.4-1-2.5.6-1.5 2.2-.8v-3l-2.6-.9-.9-1.7 1.1-2.4-2.2-2.1-2.6 1.2-1.6-.6-.9-2z"/>',
+ x:'<path d="m5 5 14 14M19 5 5 19"/>',stop:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4v-1"/>'
+};
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[k]+'</svg>';
+const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const when=iso=>new Date(iso).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+const stamp=()=>new Date().toISOString();
+const sites={maple:'Maple St',cedar:'Cedar Ave'};
+let site='maple';
+const propertyKey=id=>'harness-workspace.sample.v2.1'+(id==='maple'?'':'.'+id);
+let key=propertyKey(site);
+const inFlux=location.pathname==='/practice'&&location.protocol==='http:'&&location.hostname==='127.0.0.1';
+const now=new Date(),billDate=d=>{const dt=new Date(now.getFullYear(),now.getMonth()+(d<now.getDate()?1:0),d,12);return [dt.getFullYear(),String(dt.getMonth()+1).padStart(2,'0'),String(d).padStart(2,'0')].join('-')};
+const dateLabel=(b,short=false)=>new Date(b.date+'T12:00:00').toLocaleDateString('en-US',{month:short?'short':'long',day:'numeric'});
+const label=b=>'$'+b.amount+' · '+dateLabel(b,true),snippet=b=>'Water bill due '+dateLabel(b)+' for $'+b.amount+'.';
+const version=(b,id=site)=>JSON.stringify([id,b.rev,b.date,b.amount,b.file]);
+const validBill=(proof,b,conflict,draft,id=site)=>proof===version(b,id)&&!draft&&!conflict;
+function selfTest(){
+ const b={file:'Water.txt',rev:1,date:'2026-12-15',amount:'42'},proof=version(b,'maple');
+ const accept=(v=b,conflict=false,draft=false,id='maple')=>validBill(proof,v,conflict,draft,id);
+ return {version:accept()&&['amount','date','rev','file'].every(k=>!accept({...b,[k]:String(b[k])+'1'}))&&!accept(b,true)&&!accept(b,false,true),folders:!accept(b,false,false,'cedar')&&propertyKey('maple')!==propertyKey('cedar')};
+}
+const checks=selfTest(),guardOK=checks.version&&checks.folders;
+const sessionOnly={};
+function storageAvailable(){
+ const test='harness-workspace.probe.'+Date.now()+'.'+Math.random();
+ try{localStorage.setItem(test,'ok');return localStorage.getItem(test)==='ok'}catch{return false}finally{try{localStorage.removeItem(test)}catch{}}
+}
+const copyText='Friday inspection notes. No follow-up.';
+function fresh(){return {v:2,seq:0,day:1,bill:{amount:site==='maple'?'42':'93',date:billDate(site==='maple'?15:20),file:'Water.txt',rev:1},files:{original:copyText,copy:copyText},hold:null,draft:null,done:{},events:[],blocked:null,skipCopies:false,prefAsked:false,ai:null}}
+let data=fresh(),persistent=true,screen='today',choices={},explain=false,message='',variant='',known='';
+function readPractice(){
+ let raw=null,parsed=null;
+ try{raw=localStorage.getItem(key);parsed=raw?JSON.parse(raw):null}catch{persistent=false}
+ known=raw;
+ return parsed?.v===2&&parsed.bill&&Array.isArray(parsed.events)?parsed:fresh();
+}
+persistent=storageAvailable();
+data=readPractice();
+let returning=true;
+function persist(){
+ sessionOnly[site]=data;
+ if(!persistent)return;
+ try{const saved=JSON.stringify(data);localStorage.setItem(key,saved);known=saved}
+ catch{persistent=false;message='This browser could not save the change. Keep this tab open to keep your receipts.'}
+}
+function sync(){
+ if(!persistent)return true;
+ try{
+   const raw=localStorage.getItem(key);
+   if(known===raw)return true;
+   data=readPractice();choices={};message='Another window updated this example. Please review the latest choices.';render();return false
+ }catch{persistent=false;choices={};message='This browser can no longer check for updates. Review each choice again.';render();return false}
+}
+function changeProperty(){
+ sessionOnly[site]=data;
+ site=site==='maple'?'cedar':'maple';key=propertyKey(site);returning=true;
+ data=persistent?readPractice():sessionOnly[site]||readPractice();
+ choices={};explain=false;closeModal();location.hash='today';navigate('today');
+}
+function pickProperty(){
+ const other=sites[site==='maple'?'cedar':'maple'];
+ modal('Sample properties','<p>You’re reviewing <strong>'+sites[site]+'</strong>. Each property has its own Water.txt, receipts and preferences.</p><p>'+(Object.keys(choices).length?'Switching clears your unconfirmed marks. No action will run.':'Try hiding duplicates at one property. The other still asks.')+'</p><div class="buttons">'+btn('close','Stay here')+btn('switch-site','Switch to '+other,'primary')+'</div>')
+}
+function showChecks(){
+ const row=(yes,name,detail)=>'<div class="checkrow"><b>'+(yes?'Pass':'Check')+'</b><div><strong>'+name+'</strong><p>'+detail+'</p></div></div>';
+ modal('Practice check','<p>These checks use made-up bills, without an AI call or access to your files.</p>'+
+ row(checks.version,'One approval, one version',checks.version?'The same bill passed. A different amount, date, version or file stopped the draft.':'Practice actions are paused. Reload to check again.')+
+ row(checks.folders,'Separate properties',checks.folders?'A Yes for Maple St could not approve the same Water.txt at Cedar Ave.':'The property check failed. Actions are paused.')+
+ row(persistent,'Receipt storage',persistent?'This browser saved and read a test value. Receipts and preferences stay here until reset or cleared.':'Storage is unavailable. Receipts last only in this tab.')+
+ '<p>Unapplied marks clear on reload or when you switch properties.</p><div class="buttons">'+btn('close','Got it','primary')+'</div>')
+}
+window.addEventListener('storage',e=>{if(e.key===key)sync()});
+const btn=(action,txt,cls='',extra='')=>'<button type="button" data-do="'+action+'" class="'+cls+'" '+extra+'>'+txt+'</button>';
+const pending=k=>k==='bill'?!data.done.bill&&!data.draft:!data.done.copy&&!data.hold&&!data.skipCopies;
+const pendingKeys=()=>['bill','copy'].filter(pending);
+function addEvent(kind,status,props={}){const e={id:++data.seq,day:data.day,time:stamp(),kind,status,...props};data.events.unshift(e);return e}
+function choose(kind,answer){if(!pending(kind))return;if(choices[kind]?.answer===answer)delete choices[kind];else choices[kind]={answer,proof:kind==='bill'?version(data.bill):JSON.stringify(data.files),at:stamp()};message='';render(kind+'-'+answer)}
+function updateBill(amount,day,second){
+ returning=false;const old=data.bill,newDate=billDate(day);
+ if(old.amount===amount&&old.date===newDate&&!second){$('invalid').textContent='Change the amount or due date to try a correction.';return}
+ const next={amount,date:newDate,rev:old.rev+1,file:second?'Water-corrected.txt':'Water.txt'};
+ if(second&&old.file===next.file)next.file='Water-corrected-'+next.rev+'.txt';
+ const expired=choices.bill?.answer==='yes'||data.blocked?.expired;
+ if(choices.bill?.answer==='yes')addEvent('bill','blocked',{old,latest:next,second});
+ data.blocked={old,latest:next,second,expired:!!expired,initial:data.blocked?.initial||(expired?old:null),resolved:!second};
+ data.bill=next;delete data.done.bill;delete choices.bill;data.ai=null;
+ closeModal();message='';persist();render();window.scrollTo(0,0)
+}
+function apply(){
+ if(!guardOK){showChecks();return}if(!sync())return;
+ const selected=pendingKeys().filter(k=>choices[k]);if(!selected.length)return;
+ for(const k of selected){
+  const c=choices[k];
+  if(c.answer==='no'){data.done[k]='skipped';addEvent(k,'skipped',k==='bill'?{bill:data.bill}:{});continue}
+  if(k==='bill'){
+   if(!validBill(c.proof,data.bill,data.blocked&&!data.blocked.resolved,data.draft)){message='The bill changed. Review the sources again.';continue}
+   const b={...data.bill},e=addEvent(k,'saved',{bill:b,old:data.blocked?.initial||null,source:data.ai||null});
+   data.draft={id:e.id,bill:b};data.done.bill='saved';data.blocked=null
+  }else{
+   if(c.proof!==JSON.stringify(data.files)||data.files.original!==data.files.copy||!data.files.copy||data.hold){message='The copy changed. It stayed in place.';continue}
+   const e=addEvent(k,'saved');data.hold={id:e.id,content:data.files.copy};data.files.copy=null;data.done.copy='saved'
+  }
+ }
+ choices={};persist();render();window.scrollTo(0,0)
+}
+function undo(id){
+ const e=data.events.find(r=>r.id===id);
+ if(!e||e.status!=='saved'||e.undone)return;
+ if(e.kind==='bill'){
+  if(data.draft?.id!==e.id||version(data.draft.bill)!==version(e.bill)){message='This draft changed. Undo stopped.';return render()}
+  data.draft=null
+ }else{
+  if(data.hold?.id!==id||data.files.copy!==null||data.hold.content!==data.files.original){message='The original location is occupied or the file changed.';return render()}
+  data.files.copy=data.hold.content;data.hold=null
+ }
+ e.undone=stamp();delete data.done[e.kind];delete choices[e.kind];message=e.kind==='bill'?'Draft removed from the sample outbox.':'Copy restored to the sample folder. The original stayed in place.';persist();render()
+}
+function nextMorning(){
+ data.day++;choices={};message='';
+ if(data.done.copy==='skipped'&&!data.skipCopies)data.prefAsked=true;
+ if(data.done.bill==='skipped'){delete data.done.bill;data.blocked=null;}
+ if(data.done.copy==='skipped'&&!data.prefAsked)delete data.done.copy;
+ persist();render();window.scrollTo(0,0)
+}
+$('mac').innerHTML=icon('mac')+(inFlux?'Back to Flux':'About Flux');$('options').innerHTML=icon('gear');
+function offer(k,yes){
+ const ans=choices[k]?.answer;
+ return btn(k+'-yes',(ans==='yes'?icon('tick')+'Yes marked':yes),ans==='yes'?'primary':'','aria-pressed="'+(ans==='yes')+'"')+
+ btn(k+'-no',ans==='no'?'Skip marked':'No, skip','','aria-pressed="'+(ans==='no')+'"')
+}
+function diff(){
+ const d=data.blocked;
+ if(!d)return '';
+ const col=(b,txt,old)=>'<div><span class="quiet">'+txt+'</span><strong>'+(old?'<s>':'')+label(b)+(old?'</s>':'')+'</strong><span class="sm">'+safe(b.file)+'</span><p class="sm">'+safe(snippet(b))+'</p>'+(d.second&&!d.resolved?btn(old?'keep-original':'use-correction','Choose $'+b.amount):'')+'</div>';
+ return '<div class="delta"><b>'+(d.expired?'Your earlier Yes expired.':d.second?'Two files disagree.':'The bill changed. Review it again.')+'</b><p>'+(d.second&&!d.resolved?'Both files exist. Choose the one to use before marking Yes.':d.expired?'Your approval covered only the version you saw.':'Review the amount and date before you decide.')+'</p><div class="compare">'+col(d.old,d.expired?'Earlier choice':'Earlier source',!d.second)+col(d.latest,d.second?'Second file':'Current source',false)+'</div>'+(d.second&&d.resolved?'<p>Selected '+safe(data.bill.file)+'. '+btn('reselect','Choose again','link')+'</p>':'')+'</div>'
+}
+function bill(){
+ const b=data.bill,ai=data.ai,block=data.blocked&&!data.blocked.resolved;
+ return '<article class="decision" id="bill"><div class="headline"><div class="heading">'+icon('calendar')+'<div><h2>Water bill</h2><p>'+(block?'Check the two versions':'Due '+dateLabel(b))+'</p></div></div>'+(block?'':'<span class="amount">$'+safe(b.amount)+'</span>')+'</div>'+diff()+
+ (block?'':'<blockquote class="quote">“'+safe(ai?ai.quote:snippet(b))+'”</blockquote>'+btn('source',icon('file')+safe(b.file)+' · Line '+(ai?safe(ai.line):1)+(ai?' · Read '+when(ai.at):''),'proof')+
+ '<p>Save a reminder draft. No payment or calendar change.</p><div class="buttons">'+offer('bill',data.blocked?'Yes, draft for $'+safe(b.amount):'Yes, draft it')+btn('explain','How it works '+icon('next'),'plain','aria-expanded="'+explain+'"')+'</div>'+
+ (explain?'<div class="explain"><b>What the agent does</b><ol class="clean"><li>'+(ai?'The local model picked line '+safe(ai.line)+' from three lines. Code read the amount and date from that line.':'Flux checks a prepared bill in your browser. No model is connected.')+'</li><li>Your Yes covers one version of this bill. A correction clears that choice.</li><li>Apply saves a draft in this sample outbox. Only you can export it.</li></ol></div>':''))+'</article>'
+}
+function copyDecision(){
+ return '<article class="decision" id="inspection"><div class="heading">'+icon('copy')+'<div><h2>Duplicate inspection note</h2><p>Keep the original and move the copy to Holding.</p></div></div><div class="buttons">'+offer('copy','Yes, hold copy')+btn('compare','Compare files '+icon('next'),'plain')+'</div></article>'
+}
+function receipt(e){
+ const isBill=e.kind==='bill',blocked=e.status==='blocked',skip=e.status==='skipped',title=blocked?'Approval stopped':skip?(isBill?'Reminder skipped':'Copy left in place'):isBill?(e.undone?'Draft removed':'Reminder draft saved'):(e.undone?'Copy restored':'Copy moved to Holding');
+ const proof=blocked?'<p>'+safe(label(e.old))+' → '+safe(label(e.latest))+'. Your earlier Yes expired. No draft was made.</p>':skip?'<p>'+safe(isBill?label(e.bill)+' · No reminder draft.':'Inspection copy.txt stayed in the folder.')+'</p>':isBill?'<p><b>'+safe(label(e.bill))+'</b> · '+safe(e.bill.file)+' · Version '+e.bill.rev+'</p>'+(e.old?'<p class="why">Stopped the earlier Yes for <s>'+safe(label(e.old))+'</s>. No draft was created under that approval.</p>':'')+
+ '<p>'+(e.undone?'The sample outbox is clear of this draft.':'One file in the sample outbox. Nothing paid or added to your calendar.')+'</p>'+(e.source?'<p class="sub">Line '+safe(e.source.line)+' selected by '+safe(e.source.model)+' in '+safe(e.source.seconds)+' s.</p>':''):'<p>Inspection copy.txt · The original stayed in place.</p>';
+ return '<article class="receipt"><h3 class="cardtitle '+(blocked?'stopped':'')+'">'+icon(blocked?'stop':skip?'next':'tick')+title+'</h3>'+proof+'<div class="when">'+sites[site]+' · Morning '+e.day+' · '+when(e.time)+' · Receipt '+String(e.id).padStart(3,'0')+(e.undone?' · Undone '+when(e.undone):'')+'</div>'+
+ (e.undone||skip||blocked?'':'<div class="buttons">'+(isBill?btn('open-'+e.id,'View draft'):'')+btn('undo-'+e.id,isBill?'Undo draft':'Restore copy','plain')+'</div>')+'</article>'
+}
+function summary(){
+ const choiceLabel=k=>data.done[k]==='saved'?(k==='bill'?'Saved':'In Holding'):data.done[k]==='skipped'?'Skipped':k==='copy'&&data.skipCopies?'Muted':choices[k]?(choices[k].answer==='yes'?'Yes, once':'Skip'):k==='bill'&&data.blocked?'Review':'Pending';
+ const n=Object.keys(choices).length;
+ return '<div class="panel summary"><h3>'+icon('tick')+'Your choices</h3><div class="lines">'+['bill','copy'].map(k=>'<div class="entry"><span>'+(k==='bill'?'Reminder draft':'File copy')+'</span><span class="'+(choices[k]?'strong':'')+'">'+choiceLabel(k)+'</span></div>').join('')+'</div>'+
+ (pendingKeys().length?btn('apply',n===1?(choices.bill?.answer==='yes'?'Save reminder draft':choices.copy?.answer==='yes'?'Move copy to Holding':'Apply skip'):n===2?'Apply 2 choices':'Apply choices','primary apply',n?'':'disabled'):btn('to-receipts','See all receipts','primary apply'))+
+ (n?'<p class="sub">Only marked choices will be applied.</p>':'')+'</div>'
+}
+function tip(){
+ if(!pending('bill'))return '<div class="tip"><h3>One morning later</h3><p>See which choices held up and decide what the app should remember.</p>'+btn('next','Try the next morning '+icon('arrow'))+'</div>';
+ return '<div class="tip"><h3><span aria-hidden="true">∗</span> Try changing the bill</h3><p>'+(choices.bill?.answer==='yes'?'Your Yes covers this version. Change the bill and see what stops.':data.blocked?'Compare the source lines. A new version always needs your say.':'Mark Yes on the bill, then change the amount or due date before applying.')+'</p>'+btn('change','Change sample bill')+'</div>'
+}
+function returnBrief(){
+ if(!returning||!pendingKeys().length||(!data.events.length&&!data.blocked))return '';
+ const billFirst=pending('bill'),change=data.blocked;
+ const done=[];
+ if(data.hold)done.push('The copy is in Holding.');
+ if(data.draft)done.push('The '+label(data.draft.bill)+' draft is saved.');
+ if(data.done.copy==='skipped')done.push('You skipped the copy.');
+ if(data.done.bill==='skipped')done.push('You skipped the bill.');
+ if(!done.length&&data.events.some(e=>e.undone))done.push('You undid a previous choice.');
+ if(!billFirst)done.push('The inspection copy still needs review.');
+ else if(change&&!change.resolved)done.push('Two bills disagree. Choose which one to use.');
+ else if(change)done.push('The '+label(data.bill)+' bill needs a fresh decision.');
+ else done.push('Review the '+label(data.bill)+' bill.');
+ return '<section class="notice resume" aria-label="Where you left off"><div><b>Where you left off · '+sites[site]+'</b><p>'+safe(done.join(' '))+'</p></div>'+btn('resume',(billFirst?'Review bill':'Review copy')+' '+icon('next'),'plain')+'</section>'
+}
+function morning(){
+ if(data.day<2)return '';
+ const prior=data.events.filter(e=>e.day===data.day-1);
+ const n=(predicate)=>prior.filter(predicate).length;
+ const txt=prior.length?n(e=>e.status==='saved'&&!e.undone)+' kept · '+n(e=>e.status==='blocked')+' stopped · '+n(e=>e.status==='skipped')+' skipped · '+n(e=>!!e.undone)+' undone':'No new choices on the previous morning.';
+ return '<div class="notice"><div><b>Morning '+data.day+' · Yesterday’s decisions</b><p>'+txt+'</p></div>'+btn('to-receipts','See receipts '+icon('next'),'plain')+'</div>'+
+ (data.prefAsked&&!data.skipCopies?'<div class="notice"><div><b>You skipped the copy. Hide duplicate suggestions in this sample folder?</b><p>Only you can set a lasting preference.</p></div><div class="row">'+btn('mute','Hide duplicates','primary')+btn('later','Ask each time')+'</div></div>':'')
+}
+function today(){
+ const n=pendingKeys().length,change=data.blocked,stopped=change?.expired;
+ let title=change&&!data.done.bill?(choices.bill?.answer==='yes'?'New choice marked':stopped?'Approval stopped':'Review the change'):['All caught up','One decision','Two decisions'][n];
+ const files=change?.second||data.bill.file!=='Water.txt'?4:3;
+ const sub=change&&choices.bill?.answer==='yes'?'Your new choice needs to be applied.':stopped?'The source changed. No draft was created.':data.day>1?'Only unresolved work needs your attention.':files+' sample files reviewed · '+(data.hold||data.draft?'See your receipts':'No changes made');
+ const recent=data.events.filter(e=>e.day===data.day&&e.status!=='blocked'&&!e.undone).slice(0,2).sort((a,b)=>Number(b.kind==='bill')-Number(a.kind==='bill'));
+ return '<div class="intro"><div><h1>'+title+'<span class="punct">.</span></h1><p>'+sub+' '+btn('property',sites[site]+' · Sample ▾','badge property','aria-label="Switch sample property, '+sites[site]+'"')+'</p></div><div class="actions">'+btn('reset',icon('reset')+'Reset')+btn('next','Next morning '+icon('arrow'))+'</div></div>'+((returning&&data.day===1)?returnBrief():morning())+
+ '<div class="layout"><div class="paper">'+(pending('bill')?bill():'')+(pending('copy')?copyDecision():'')+recent.map(receipt).join('')+
+ (!n&&!recent.length?'<div class="decision"><h2>No repeat work.</h2><p style="margin-top:12px">Past results are in Receipts. '+(data.skipCopies?'Duplicate suggestions are hidden for this sample folder.':'Your current choices are saved.')+'</p></div>':'')+
+ '</div><aside class="stack">'+summary()+tip()+'</aside></div>'+
+ (Object.keys(choices).length?'<div class="mobilebar">'+(choices.bill?.answer==='yes'?btn('change','Change sample bill','link'):'')+btn('apply','Apply choices','primary')+'</div>':'')
+}
+function receipts(){
+ return '<div class="intro"><div><h1>Receipts<span class="punct">.</span></h1><p>'+sites[site]+' · All practice mornings · '+data.events.length+' records</p></div>'+btn('home','Back to Today')+'</div><div class="layout"><div class="paper">'+(data.events.length?data.events.map(receipt).join(''):'<article class="decision"><h3>Nothing applied yet.</h3><p style="margin:12px 0">Apply one choice in Today to see your first receipt.</p>'+btn('home','Review decisions','primary')+'</article>')+'</div><aside class="panel wide"><h3>Sample outbox</h3><p>'+(data.draft?'Water bill · '+safe(label(data.draft.bill)):'No reminder drafts.')+'</p>'+(data.draft?btn('open-'+data.draft.id,'View draft'):'')+'<h3 style="margin-top:24px">Holding</h3><p>'+(data.hold?'Inspection copy.txt':'No held copies.')+'</p><p class="quiet">Undo reverses the sample action. Downloads you saved separately stay on your device. Reset starts a fresh practice session.</p></aside></div>'
+}
+function preferences(){
+ return '<div class="intro"><div><h1>Preferences<span class="punct">.</span></h1><p>Your choices for '+sites[site]+' only</p></div></div><div class="paper"><div class="setting"><div><h3>Duplicate suggestions</h3><p>'+(data.skipCopies?'Hidden for this sample folder.':'Ask about extra copies. One skip never changes this preference.')+'</p></div>'+btn(data.skipCopies?'unmute':'mute',data.skipCopies?'Show again':'Hide duplicates')+'</div><div class="setting"><div><h3>Practice history</h3><p>'+(persistent?'Sample receipts and preferences stay in this browser until reset or browser data is cleared.':'This browser cannot save history. Closing the tab will end the session.')+'</p></div>'+btn('reset','Reset sample')+'</div><div class="setting"><div><h3>Flux</h3><p>Run the same check on sample files in Flux. These practice choices stay in this browser.</p></div>'+btn('mac',inFlux?'Back to Flux':'About Flux')+'</div></div>'
+}
+function render(focus){
+ const previous=document.activeElement?.dataset?.do;
+ document.querySelectorAll('[data-go]').forEach(b=>{if(b.dataset.go===screen)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ $('app').innerHTML=(!guardOK||!persistent?'<div class="notice" role="status">'+(!guardOK?'Practice actions are paused.':'Receipts last only in this tab.')+btn('checks','See checks','link')+'</div>':'')+(message?'<div class="notice '+(variant==='bad'?'alert':'')+'" role="status">'+safe(message)+btn('dismiss','Dismiss','link')+'</div>':'')+({today,receipts,preferences}[screen])();
+ $('foot').innerHTML='<div class="foot">'+btn('checks',guardOK&&persistent?'Practice check · 3 passed':guardOK?'Receipts only in this tab':'Checks failed · actions paused','link ready')+'<span>Practice · Sample files only · No AI connection</span>'+(screen==='today'?btn('info','How practice works','link'):'')+'</div>';
+ const chosen=focus||previous;
+ if(chosen)Array.from(document.querySelectorAll('button[data-do]')).find(b=>b.dataset.do===chosen)?.focus({preventScroll:true});
+ $('status').textContent=message||$('app').querySelector('h1')?.textContent+' '+Object.keys(choices).length+' marked.';
+}
+function navigate(name){screen=name;message='';variant='';render();window.scrollTo(0,0)}
+function modal(title,content){
+ $('modal').innerHTML='<div class="split"><h3 id="modalTitle">'+title+'</h3>'+btn('close',icon('x'),'plain','aria-label="Close"')+'</div>'+content;
+ if(!$('modal').open)$('modal').showModal()
+}
+function closeModal(){if($('modal').open)$('modal').close()}
+function editBill(){
+ const is42=data.bill.amount==='42';
+ modal('Change the sample bill','<p>This edits only the practice example.</p><form id="editForm"><div class="fields"><label>Amount in dollars<input name="amount" type="number" inputmode="decimal" step=".01" min=".01" max="999999.99" required value="'+(is42?'68':'42')+'"></label><label>Due date<select name="day">'+Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'" '+(i+1===(is42?17:15)?'selected':'')+'>'+dateLabel({date:billDate(i+1)})+'</option>').join('')+'</select></label></div><label><input name="second" type="checkbox"> Add a separate correction file</label><p class="quiet">When two files disagree, you choose the source to use.</p><p id="invalid" role="alert" class="danger"></p><div class="buttons">'+btn('close','Cancel')+'<button class="primary">Update sample</button></div></form>');
+ $('editForm').onsubmit=ev=>{ev.preventDefault();if(!sync()){closeModal();return}const form=new FormData(ev.target);const amount=String(Number(form.get('amount')));updateBill(amount,Number(form.get('day')),form.has('second'))}
+}
+function draft(e){
+ const b=e.bill;
+ modal('Reminder draft','<p class="quote">'+sites[site]+' · Water bill · '+safe(label(b))+'</p><p>All day on '+dateLabel(b)+', '+safe(b.date.slice(0,4))+'. This sample draft has no attendees or alarm.</p><p class="quiet">Saving a file does not import it into your calendar. Undo in this app cannot recall exported files.</p><div class="buttons">'+btn('download-'+e.id,'Save .ics file','primary')+'</div>')
+}
+function saveDraft(e){
+ const dt=e.bill.date.replaceAll('-','');
+ const content=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Flux//Practice//EN','BEGIN:VEVENT','UID:sample-'+site+'-'+e.id+'-'+dt+'@harness-workspace.invalid','DTSTAMP:'+stamp().replace(/[-:]/g,'').replace(/\.\d+Z/,'Z'),'DTSTART;VALUE=DATE:'+dt,'SUMMARY:Sample '+sites[site]+' water bill ($'+e.bill.amount+')','END:VEVENT','END:VCALENDAR',''].join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/calendar;charset=utf-8'}));a.download='sample-'+site+'-water-'+dt+'.ics';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);closeModal()
+}
+function macInfo(){
+ modal('Flux practice','<p>Practice uses examples in this browser. Choose Yes on the bill, then change the amount before you apply. Flux will ask you to review the correction.</p><p>The main page uses a separate set of sample files on disk. Neither view connects to a model.</p>')
+}
+function showSource(){
+ const ai=data.ai,b=data.bill;
+ modal(safe(b.file),'<p>Sample source · Version '+Number(b.rev)+'</p><p class="source">Line '+(ai?safe(ai.line):1)+' &nbsp; <mark>'+safe(ai?ai.quote:snippet(b))+'</mark></p><p>'+(ai?'The model chose this line at '+when(ai.at)+'. Code read the amount and date.':'Prepared sample. No local model was used for this line.')+'</p><p class="quiet">Your choice applies only to the current version.</p>')
+}
+document.addEventListener('click',ev=>{
+ const t=ev.target.closest('button');if(!t||t.disabled)return;
+ if(t.dataset.go){location.hash=t.dataset.go;navigate(t.dataset.go);return}
+ const action=t.dataset.do;if(!action)return;
+ if(['apply','resume','bill-yes','bill-no','copy-yes','copy-no','fresh','next','advance','use-correction','keep-original','reselect','mute','unmute'].includes(action)||action.startsWith('undo-'))returning=false;
+ if(action==='close'){closeModal();return}
+ if(!sync()){closeModal();return}
+ message='';variant='';
+ const [first,last]=action.split('-');
+ if((first==='bill'||first==='copy')&&['yes','no'].includes(last)){choose(first,last);return}
+ if(['undo','open','download'].includes(first)){
+  const e=data.events.find(r=>r.id===Number(last));if(!e||e.undone)return;
+  if(first==='undo')undo(e.id);else if(first==='open')draft(e);else saveDraft(e);return
+ }
+ switch(action){
+  case 'checks':showChecks();return;
+  case 'resume':{
+   const id=pending('bill')?'bill':'inspection';
+   render();
+   const heading=$(id)?.querySelector('h2');
+   if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});$(id).scrollIntoView({block:'start'})}
+   return
+  }
+  case 'property':pickProperty();return;
+  case 'switch-site':changeProperty();return;
+  case 'reset':modal('Reset practice?','<p>This clears the choices, receipts and preferences for '+sites[site]+' only. Your Flux sample files and exports stay unchanged.</p><div class="buttons">'+btn('close','Cancel')+btn('fresh','Reset sample','primary')+'</div>');return;
+  case 'fresh':data=fresh();explain=false;choices={};closeModal();persist();location.hash='today';navigate('today');return;
+  case 'next':if(Object.keys(choices).length){modal('Choices still marked','<p>Going to the next morning clears unconfirmed marks. No marked action will run.</p><div class="buttons">'+btn('close','Keep reviewing')+btn('advance','Clear marks and continue','primary')+'</div>');return}nextMorning();return;
+  case 'advance':closeModal();nextMorning();return;
+  case 'home':location.hash='today';navigate('today');return;
+  case 'to-receipts':location.hash='receipts';navigate('receipts');return;
+  case 'apply':apply();return;
+  case 'change':editBill();return;
+  case 'source':showSource();return;
+  case 'compare':modal('Compare sample files','<p>Inspection.txt · Original</p><p class="source">'+safe(data.files.original)+'</p><p>Inspection copy.txt · Extra copy</p><p class="source">'+safe(data.files.copy)+'</p><p>Both sample texts match. The copy can be restored from Receipts after the move.</p>');return;
+  case 'keep-original':case 'use-correction':case 'reselect':
+   data.blocked.resolved=action!=='reselect';data.bill=action==='keep-original'?data.blocked.old:data.blocked.latest;delete choices.bill;break;
+  case 'explain':explain=!explain;render('explain');return;
+  case 'mac':if(inFlux)location.assign('/');else macInfo();return;
+  case 'info':macInfo();return;
+  case 'options':modal('About Flux','<p>Choose what the agent may do. If the evidence changes, your old approval expires.</p><p><b>Practice</b> uses example documents in your browser. A draft stays in the sample outbox unless you save it. File moves happen only inside the example.</p><p><b>Flux</b> checks separate sample files on this computer. Your practice choices stay here.</p><div class="buttons">'+btn('more','Preferences')+btn('close','Got it','primary')+'</div>');return;
+  case 'more':closeModal();location.hash='preferences';navigate('preferences');return;
+  case 'mute':case 'unmute':case 'later':data.skipCopies=action==='mute';data.prefAsked=false;delete choices.copy;if(data.done.copy==='skipped')delete data.done.copy;message=data.skipCopies?'Duplicate suggestions hidden for this sample folder. Change this in Preferences.':'Duplicate suggestions are on.';break;
+  case 'dismiss':break;
+  default:return
+ }
+ persist();render()
+});
+function fromHash(){const k=location.hash.slice(1);navigate(['preferences','receipts'].includes(k)?k:'today')}
+window.addEventListener('hashchange',fromHash);fromHash();
+</script></body></html>

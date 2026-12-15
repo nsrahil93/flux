@@ -1,0 +1,157 @@
+dialog.flux-guide {
+  width: min(560px, 94vw);
+  max-height: 91dvh;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--sheet);
+  padding: clamp(18px, 4.5vw, 36px);
+  font: 15px/1.5 var(--ui);
+  overflow-wrap: anywhere;
+}
+.flux-guide header, .flux-guide footer, .flux-guide .fg-goal {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.flux-guide header {
+  padding-bottom: 11px;
+  border-bottom: 2px solid var(--ink);
+  margin-bottom: 23px;
+}
+.flux-guide header > span {font: 700 27px/1 var(--display); letter-spacing: -.04em;}
+.flux-guide header i {font-style: normal; color: var(--accent)}
+.flux-guide header small, .flux-guide .fg-pick small {
+  font: 650 11px/1.35 var(--ui);
+  color: var(--good);
+  text-transform: uppercase;
+  letter-spacing: .11em;
+}
+.flux-guide header small {margin-left: auto; color: var(--soft)}
+.flux-guide button {
+  min-height: 44px;
+  font: 550 14px/1.35 var(--ui);
+  cursor: pointer;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--field-line);
+  padding: 10px 16px;
+  border-radius: 9px;
+}
+.flux-guide header button {font: 24px/1 var(--ui); padding: 0; width: 44px; margin-right: -8px; border: 0;}
+.flux-guide button:hover {background:var(--frame)}
+.flux-guide h2 {text-wrap: balance; font: 600 clamp(28px,5vw,37px)/1.1 var(--display); letter-spacing: -.035em;}
+.flux-guide h2:focus {outline: none}
+.flux-guide p {margin: 10px 0 16px}
+.flux-guide .fg-muted, .flux-guide details, .flux-guide .fg-choice strong + span {
+  color: var(--soft);
+  font: 400 14px/1.5 var(--ui);
+}
+.flux-guide .fg-choice {
+  display: grid;
+  grid-template-columns: 25px 1fr auto;
+  text-align: left;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 17px;
+  margin: 12px 0;
+  background: var(--panel);
+}
+.flux-guide .fg-choice:hover {border-color: var(--pen); background: var(--info-bg)}
+.flux-guide .fg-choice strong {display: block; font: 650 16px/1.35 var(--ui); margin-bottom: 4px}
+.flux-guide .fg-choice svg {fill:none; stroke:var(--pen); stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round}
+.flux-guide .fg-choice > span:last-child {font-size: 21px; color: var(--pen)}
+.flux-guide .fg-button {border-color:transparent; color:var(--pen)}
+.flux-guide .fg-main {color:var(--ink-on-primary); background:var(--ink)}
+.flux-guide .fg-main:hover {background:var(--pen)}
+.flux-guide footer {margin-top:20px; padding-top:16px; border-top:1px solid var(--rule); flex-wrap:wrap;}
+.flux-guide .fg-goal {margin:16px 0; font-size:14px; flex-wrap:wrap}
+.flux-guide select {
+  max-width: 100%;
+  padding: 10px 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  font: 500 14px var(--ui);
+  color: var(--ink);
+  background: var(--field);
+}
+.flux-guide .fg-facts {display:grid; grid-template-columns: repeat(3,1fr); gap:8px; margin:18px 0 10px;}
+.flux-guide dt {font-size:12px; color:var(--soft)}
+.flux-guide dd {margin:0; font-size:17px; font-variant-numeric:tabular-nums}
+.flux-guide summary {padding:4px 0; font-weight:500; color:var(--pen); cursor:pointer}
+.flux-guide code {display:block; margin:6px 0; border:1px solid var(--rule); padding:8px; color:var(--ink); user-select:all}
+.flux-guide :is(.fg-pick,.fg-sample,.fg-alert,.fg-success) {border-radius:8px; padding:13px 16px;}
+.flux-guide .fg-pick {background:var(--frame)}
+.flux-guide .fg-pick strong {font:600 22px var(--display)}
+.flux-guide .fg-pick p {margin:3px 0; font-size:14px}
+.flux-guide .fg-sample {color:var(--pen); background:var(--info-bg)}
+.flux-guide .fg-alert {color:var(--error); background:var(--alert-bg)}
+.flux-guide .fg-success {color:var(--good); background:var(--success-bg)}
+@media(max-width:480px){
+  .flux-guide .fg-choice {gap:10px; padding:12px;}
+  .flux-guide .fg-goal {display:grid; gap:6px}
+  .flux-guide .fg-facts div {display:flex; flex-direction:column; justify-content:space-between}
+  .flux-guide footer {display:grid; gap:5px}
+}
+.flux-guide .fg-choice[data-guide-action="sample"] {background:var(--ink);color:var(--ink-on-primary);border-color:var(--ink)}
+.flux-guide .fg-choice[data-guide-action="sample"] :is(svg,span) {color:inherit;stroke:currentColor}
+.flux-guide .fg-choice[data-guide-action="sample"]:hover {background:var(--pen);border-color:var(--pen)}
+.flux-guide .fg-pick ul {margin:12px 0 4px;padding:0;list-style:none;font:14px/1.5 var(--ui)}
+.flux-guide .fg-pass,.flux-guide .fg-fail {font-weight:600;margin-right:5px}
+.flux-guide .fg-pass {color:var(--ink)}
+.flux-guide .fg-fail {color:var(--error)}
+.flux-guide footer a {display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:9px;padding:10px 16px;min-height:44px;font:550 14px/1.35 var(--ui)}
+.flux-guide .fg-copy {font-size:13px;color:var(--soft)}
+.flux-guide [data-guide-action="copy"] {padding:7px 10px;margin-right:8px;min-height:36px;border-color:var(--field-line)}
+.flux-guide .fg-model strong {display:block; margin-top:4px}
+.flux-guide .fg-model meter {display:block; width:100%; height:8px; margin:8px 0 3px; border:0; border-radius:6px; overflow:hidden; background:var(--field-line); appearance:none; -webkit-appearance:none}
+.flux-guide .fg-model meter::-webkit-meter-bar {background:var(--field-line); border:0}
+.flux-guide .fg-model meter::-webkit-meter-optimum-value {background:var(--pen)}
+.flux-guide .fg-model meter::-moz-meter-bar {background:var(--pen)}
+.flux-guide .fg-model .fg-tight {font-size:13px; color:var(--soft); margin-top:8px}
+.flux-guide .fg-options {display:grid; grid-template-columns:minmax(0,1fr); gap:6px}
+.flux-guide .fg-goal select {min-width:0; text-overflow:ellipsis; min-height:44px}
+.flux-guide .fg-prompt {padding:8px 14px; border-left:3px solid var(--pen); background:var(--info-bg); font-size:14px}
+.flux-guide .fg-prompt p {margin:4px 0}
+.flux-guide :is(select,button,summary,a):focus-visible {outline:2px solid var(--pen); outline-offset:3px}
+@media (max-width:480px) {
+  .flux-guide .fg-goal {grid-template-columns:minmax(0,1fr)}
+  .flux-guide .fg-goal select {width:100%}
+}
+
+.fg-muted a, #welcome a.link { color:var(--pen); text-underline-offset:3px; }
+.flux-guide .fg-order p,.flux-guide .fg-transfer p {margin-bottom:0}
+.flux-guide .fg-transfer {border-block:1px solid var(--field-line);padding:18px 0}
+.flux-guide .fg-transfer small {color:var(--soft);font:600 13px/1.4 var(--ui)}
+.flux-guide .fg-progress {display:block;accent-color:var(--good);width:100%;height:12px;margin-top:16px}
+.flux-guide .fg-progress-label {font-variant-numeric:tabular-nums}
+.flux-guide a:not(.fg-main) {color:var(--pen);text-underline-offset:3px}
+.flux-guide .fg-order small {display:block;text-transform:none;letter-spacing:.03em;font-size:13px;margin:0 0 6px}
+.flux-guide .fg-order strong {display:block;line-height:1.2}
+
+.flux-guide .fg-download-action {display:flex;gap:12px;align-items:center;margin:14px 0 3px}
+.flux-guide .fg-download-action span {font-size:13px;line-height:1.35;color:var(--soft);max-width:220px}
+.flux-guide .fg-download-action button {flex-shrink:0}
+@media(max-width:480px){
+  .flux-guide .fg-download-action {display:grid;gap:7px}
+  .flux-guide .fg-download-action span {max-width:none;text-align:center}
+  .flux-guide footer {grid-template-columns:1fr}
+  .flux-guide footer button {width:100%}
+  .flux-guide footer:has([data-guide-action="download"]) {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .flux-guide header {margin-bottom:16px}
+  .flux-guide h2 {margin:12px 0}
+  .flux-guide .fg-goal {margin:12px 0}
+}
+
+/* Same compact disclosure under a local result and a setup sample. */
+.post .local-reading, .flux-guide .local-reading {margin-top:12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.local-reading summary {cursor:pointer;font-weight:600}
+.local-reading dl {margin:.7rem 0}
+.local-reading dl div {display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding:.3rem 0;border-bottom:1px solid color-mix(in srgb, currentColor 15%, transparent)}
+.local-reading dd {margin:0;font-variant-numeric:tabular-nums}
+.local-reading p {font-size:14px;line-height:1.45;margin:6px 0}
+
+.flux-guide .fg-pause{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;margin-bottom:16px;background:var(--info-bg);border-radius:9px}
+.flux-guide .fg-pause p{flex:1 1 235px;margin:0;font:14px/1.45 var(--ui)}
+.flux-guide .fg-download-action button:not(.fg-main){border-color:var(--field-line);background:var(--sheet)}

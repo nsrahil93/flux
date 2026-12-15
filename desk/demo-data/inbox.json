@@ -1,0 +1,306 @@
+{
+  "owner": "Sam Rivera",
+  "address": "sam.rivera@mail.example",
+  "messages": [
+    {
+      "from": "Northwind Calendar",
+      "address": "calendar@northwind.example",
+      "subject": "Reminder: Weekly team call",
+      "received": "2026-12-10T07:02",
+      "folder": "inbox",
+      "read": true,
+      "body": "Weekly team call, Wednesdays 11:00 AM to 12:00 PM.",
+      "id": "mail-001"
+    },
+    {
+      "from": "Weather Alerts",
+      "address": "alerts@weather.example",
+      "subject": "Frost tonight",
+      "received": "2026-12-10T05:52",
+      "folder": "inbox",
+      "read": false,
+      "body": "Frost expected tonight, low of 28F.",
+      "id": "mail-002"
+    },
+    {
+      "from": "Neighborhood Group",
+      "address": "digest@nextdoor.example",
+      "subject": "Today in your neighborhood",
+      "received": "2026-12-09T20:35",
+      "folder": "inbox",
+      "read": false,
+      "body": "Lost cat on Birch St, a free couch, and a holiday lights walk on Saturday evening. (digest)",
+      "id": "mail-003"
+    },
+    {
+      "from": "StreamMax",
+      "address": "billing@streammax.example",
+      "subject": "A change to your plan price",
+      "received": "2026-12-09T13:58",
+      "folder": "inbox",
+      "read": false,
+      "body": "Hi Sam, starting next month your Standard plan goes from $15.49 to $17.99 a month. No action is needed to keep watching.",
+      "id": "mail-004"
+    },
+    {
+      "from": "FitBox",
+      "address": "hello@fitbox.example",
+      "subject": "We miss you, Sam",
+      "received": "2026-12-09T07:25",
+      "folder": "inbox",
+      "read": false,
+      "body": "It has been a while since your last workout. Jump back in with a 10-minute starter session today!",
+      "id": "mail-005"
+    },
+    {
+      "from": "The Morning Brew",
+      "address": "news@morningbrew.example",
+      "subject": "Markets, mergers and a very tall giraffe",
+      "received": "2026-12-09T06:06",
+      "folder": "inbox",
+      "read": false,
+      "body": "Today: markets drift, a big retail merger, and why everyone is talking about the giraffe at the zoo. (newsletter)",
+      "id": "mail-006"
+    },
+    {
+      "from": "Jamie Ortiz",
+      "address": "jamie.ortiz@mail.example",
+      "subject": "Re: photos from Saturday?",
+      "received": "2026-12-08T21:04",
+      "folder": "inbox",
+      "read": false,
+      "body": "Hi again, sorry to nag, any chance of those Saturday photos? Want to print a couple for my mum. J",
+      "id": "mail-007"
+    },
+    {
+      "from": "Priya (work)",
+      "address": "priya@northwind.example",
+      "subject": "Thursday deck",
+      "received": "2026-12-08T17:13",
+      "folder": "inbox",
+      "read": true,
+      "body": "Thanks for the slides, looks great. No changes from me.",
+      "id": "mail-008"
+    },
+    {
+      "from": "Ben (landlord)",
+      "address": "ben.rentals@mail.example",
+      "subject": "Boiler service",
+      "received": "2026-12-08T15:03",
+      "folder": "inbox",
+      "read": true,
+      "body": "Hi Sam, the boiler service is booked for Monday the 21st between 9 and 12. No need to be home. Ben",
+      "id": "mail-009"
+    },
+    {
+      "from": "Cooking Weekly",
+      "address": "hello@cookingweekly.example",
+      "subject": "5 soups for cold nights",
+      "received": "2026-12-08T12:37",
+      "folder": "inbox",
+      "read": false,
+      "body": "This week: five soups that take under 30 minutes, plus a crusty no-knead bread. (newsletter)",
+      "id": "mail-010"
+    },
+    {
+      "from": "Maple Dental",
+      "address": "reception@mapledental.example",
+      "subject": "Your 6-month check-up",
+      "received": "2026-12-08T10:20",
+      "folder": "inbox",
+      "read": false,
+      "body": "Hi Sam,\n\nIt is time for your 6-month check-up with Dr. Okafor. We have two openings: Tuesday, December 15 at 3:30 PM or Wednesday, December 16 at 11:00 AM. Just reply to this email with the one you prefer and we will book you in.\n\nMaple Dental reception",
+      "id": "mail-011"
+    },
+    {
+      "from": "Security Team",
+      "address": "no-reply@accounts.example",
+      "subject": "New sign-in on your account",
+      "received": "2026-12-08T03:04",
+      "folder": "inbox",
+      "read": true,
+      "body": "A new sign-in to your account from Chrome on Mac. If this was you, no action is needed.",
+      "id": "mail-012"
+    },
+    {
+      "from": "Photo Print Co",
+      "address": "hello@photoprint.example",
+      "subject": "20% off prints this week",
+      "received": "2026-12-07T22:14",
+      "folder": "inbox",
+      "read": false,
+      "body": "Turn your memories into prints. (promotion)",
+      "id": "mail-013"
+    },
+    {
+      "from": "ShopRight",
+      "address": "orders@shopright.example",
+      "subject": "Your order has shipped",
+      "received": "2026-12-07T11:27",
+      "folder": "inbox",
+      "read": true,
+      "body": "Order #55120 (USB-C cable, table lamp) has shipped and arrives Monday.",
+      "id": "mail-014"
+    },
+    {
+      "from": "Harbor Auto",
+      "address": "service@harborauto.example",
+      "subject": "Saturday service slots",
+      "received": "2026-12-07T09:52",
+      "folder": "inbox",
+      "read": true,
+      "body": "Hi Sam, a quick note that we have online booking open for Saturday, December 12: 9:00 AM and 11:30 AM. A synthetic oil change for your 2017 Civic is $64 and takes about 40 minutes. Book at harborauto.example/book.",
+      "id": "mail-015"
+    },
+    {
+      "from": "The Morning Brew",
+      "address": "news@morningbrew.example",
+      "subject": "The week in 5 minutes",
+      "received": "2026-12-07T06:23",
+      "folder": "inbox",
+      "read": true,
+      "body": "Your weekly catch-up on business news. (newsletter)",
+      "id": "mail-016"
+    },
+    {
+      "from": "Jamie Ortiz",
+      "address": "jamie.ortiz@mail.example",
+      "subject": "photos from Saturday?",
+      "received": "2026-12-06T19:03",
+      "folder": "inbox",
+      "read": false,
+      "body": "Hey! Had the best time on Saturday. Could you send me the photos when you get a sec? Mine all came out dark. J",
+      "id": "mail-017"
+    },
+    {
+      "from": "Mom",
+      "address": "mom@family.example",
+      "subject": "Sunday dinner",
+      "received": "2026-12-06T18:05",
+      "folder": "inbox",
+      "read": true,
+      "body": "Dinner at ours on Sunday at 6? Bring the salad you made last time.",
+      "id": "mail-018"
+    },
+    {
+      "from": "Cloud Storage",
+      "address": "billing@cloudstore.example",
+      "subject": "Receipt for your storage plan",
+      "received": "2026-12-06T16:36",
+      "folder": "inbox",
+      "read": true,
+      "body": "Thanks! $2.99 for 200 GB, renews monthly.",
+      "id": "mail-019"
+    },
+    {
+      "from": "Riverside Library",
+      "address": "noreply@riversidelibrary.example",
+      "subject": "Items due soon",
+      "received": "2026-12-06T08:34",
+      "folder": "inbox",
+      "read": false,
+      "body": "You have 3 items due on Friday, December 11. Log in to renew. Items can be renewed twice unless another member has placed a hold.",
+      "id": "mail-020"
+    },
+    {
+      "from": "Corner Parking",
+      "address": "receipts@cornerparking.example",
+      "subject": "Your parking receipt",
+      "received": "2026-12-05T15:41",
+      "folder": "inbox",
+      "read": true,
+      "body": "Thanks for parking with Corner Parking, 5th & Alder.\nDate: Saturday, December 5\nTicket: 7731\nEntry 11:52 AM, exit 2:13 PM\nTotal: $18.40\nPaid by card ending 4417.\nQuestions? Write to support@cornerparking.example",
+      "id": "mail-021"
+    },
+    {
+      "from": "Trail & Pine",
+      "address": "news@trailpine.example",
+      "subject": "Winter hiking: what to pack",
+      "received": "2026-12-05T12:03",
+      "folder": "inbox",
+      "read": false,
+      "body": "Layers, microspikes and a thermos: our winter packing list. (newsletter)",
+      "id": "mail-022"
+    },
+    {
+      "from": "Dr. Lee's office",
+      "address": "office@leeclinic.example",
+      "subject": "Your lab results are ready",
+      "received": "2026-12-05T09:15",
+      "folder": "inbox",
+      "read": true,
+      "body": "Your recent results are ready in the patient portal. Everything is in the normal range.",
+      "id": "mail-023"
+    },
+    {
+      "from": "Airline Miles",
+      "address": "miles@skyway.example",
+      "subject": "You earned 1,240 miles",
+      "received": "2026-12-04T14:05",
+      "folder": "inbox",
+      "read": true,
+      "body": "Your recent flight earned 1,240 miles. Balance: 18,902.",
+      "id": "mail-024"
+    },
+    {
+      "from": "City Water",
+      "address": "billing@citywater.example",
+      "subject": "Your bill is ready",
+      "received": "2026-12-04T10:32",
+      "folder": "inbox",
+      "read": true,
+      "body": "Your water bill of $41.12 is ready and will be paid automatically on the 18th.",
+      "id": "mail-025"
+    },
+    {
+      "from": "Bank Alerts",
+      "address": "alerts@firstcity.example",
+      "subject": "Your statement is available",
+      "received": "2026-12-04T08:40",
+      "folder": "inbox",
+      "read": true,
+      "body": "Your monthly statement for the account ending 4417 is available online.",
+      "id": "mail-026"
+    },
+    {
+      "from": "ShopRight",
+      "address": "orders@shopright.example",
+      "subject": "Thanks for your order",
+      "received": "2026-12-03T11:26",
+      "folder": "inbox",
+      "read": true,
+      "body": "We received order #55120.",
+      "id": "mail-027"
+    },
+    {
+      "from": "Gym Locker",
+      "address": "promo@gymlocker.example",
+      "subject": "Black Friday is back!",
+      "received": "2026-12-02T09:27",
+      "folder": "inbox",
+      "read": true,
+      "body": "Up to 60% off gear. (promotion)",
+      "id": "mail-028"
+    },
+    {
+      "from": "Riverside Library",
+      "address": "noreply@riversidelibrary.example",
+      "subject": "Checkout receipt",
+      "received": "2026-12-01T10:07",
+      "folder": "inbox",
+      "read": true,
+      "body": "You borrowed 3 items. Due in 3 weeks.",
+      "id": "mail-029"
+    },
+    {
+      "from": "FitBox",
+      "address": "hello@fitbox.example",
+      "subject": "Welcome to FitBox! Your 30-day free trial has started",
+      "received": "2026-11-11T08:09",
+      "folder": "inbox",
+      "read": true,
+      "body": "Hi Sam, your free trial runs until Friday, December 11. After that your plan renews automatically at $39.00 a month on the card ending 4417. Cancel any time from Account > Membership.",
+      "id": "mail-030"
+    }
+  ]
+}

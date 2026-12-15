@@ -1,0 +1,33 @@
+{
+  "car": "2017 Honda Civic",
+  "odometer_now": 46680,
+  "odometer_read": "2026-12-09T18:00",
+  "service_rules": {
+    "oil_change_every_miles": 5000,
+    "tire_rotation_every_miles": 7500
+  },
+  "usual_garage": "Harbor Auto",
+  "history": [
+    {
+      "date": "2025-10-26",
+      "miles": 36150,
+      "work": "Oil change",
+      "garage": "Harbor Auto",
+      "cost": 61
+    },
+    {
+      "date": "2026-04-24",
+      "miles": 41200,
+      "work": "Oil change and tire rotation",
+      "garage": "Harbor Auto",
+      "cost": 89
+    },
+    {
+      "date": "2026-09-06",
+      "miles": 44010,
+      "work": "Wiper blades",
+      "garage": "Harbor Auto",
+      "cost": 32
+    }
+  ]
+}

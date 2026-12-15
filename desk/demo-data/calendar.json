@@ -1,0 +1,149 @@
+{
+  "timezone": "America/New_York",
+  "events": [
+    {
+      "title": "Stand-up",
+      "start": "2026-12-10T09:00",
+      "end": "2026-12-10T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-11T09:00",
+      "end": "2026-12-11T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Lunch with Priya",
+      "start": "2026-12-11T13:00",
+      "end": "2026-12-11T14:00",
+      "where": "Cafe Lumen"
+    },
+    {
+      "title": "Help Alex move flat",
+      "start": "2026-12-12T13:00",
+      "end": "2026-12-12T17:00",
+      "where": "Alex's place"
+    },
+    {
+      "title": "Sunday dinner at Mom's",
+      "start": "2026-12-13T18:00",
+      "end": "2026-12-13T21:00",
+      "where": "Mom's"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-14T09:00",
+      "end": "2026-12-14T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-15T09:00",
+      "end": "2026-12-15T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Quarterly planning",
+      "start": "2026-12-15T10:00",
+      "end": "2026-12-15T11:30",
+      "where": "Room 4B"
+    },
+    {
+      "title": "Climbing",
+      "start": "2026-12-15T17:30",
+      "end": "2026-12-15T18:30",
+      "where": "Boulder Barn"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-16T09:00",
+      "end": "2026-12-16T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Weekly team call",
+      "start": "2026-12-16T11:00",
+      "end": "2026-12-16T12:00",
+      "where": "Video"
+    },
+    {
+      "title": "1:1 with Dana",
+      "start": "2026-12-16T15:00",
+      "end": "2026-12-16T16:00",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-17T09:00",
+      "end": "2026-12-17T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-18T09:00",
+      "end": "2026-12-18T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-21T09:00",
+      "end": "2026-12-21T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-22T09:00",
+      "end": "2026-12-22T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-23T09:00",
+      "end": "2026-12-23T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Weekly team call",
+      "start": "2026-12-23T11:00",
+      "end": "2026-12-23T12:00",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-24T09:00",
+      "end": "2026-12-24T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-25T09:00",
+      "end": "2026-12-25T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-28T09:00",
+      "end": "2026-12-28T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-29T09:00",
+      "end": "2026-12-29T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Stand-up",
+      "start": "2026-12-30T09:00",
+      "end": "2026-12-30T09:15",
+      "where": "Video"
+    },
+    {
+      "title": "Weekly team call",
+      "start": "2026-12-30T11:00",
+      "end": "2026-12-30T12:00",
+      "where": "Video"
+    }
+  ]
+}

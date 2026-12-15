@@ -1,0 +1,28 @@
+{
+  "library": "Riverside Library",
+  "card": "ending 2281",
+  "max_renewals": 2,
+  "loans": [
+    {
+      "title": "The Overstory",
+      "author": "Richard Powers",
+      "due": "2026-12-11",
+      "renewals_used": 0,
+      "holds_waiting": 0
+    },
+    {
+      "title": "Salt Fat Acid Heat",
+      "author": "Samin Nosrat",
+      "due": "2026-12-11",
+      "renewals_used": 0,
+      "holds_waiting": 0
+    },
+    {
+      "title": "A Field Guide to Getting Lost",
+      "author": "Rebecca Solnit",
+      "due": "2026-12-11",
+      "renewals_used": 0,
+      "holds_waiting": 0
+    }
+  ]
+}

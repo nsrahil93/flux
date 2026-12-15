@@ -1,0 +1,55 @@
+{
+  "_about": "Step-zero rules. No AI involved: the scan's numbers are checked against these tables. Sizes are download sizes in GB from the Ollama library (approximate). Edit freely.",
+  "budget": {
+    "gpuShare": 0.9,
+    "unifiedShare": 0.65,
+    "cpuOnlyShare": 0.45,
+    "minUsefulGpuGB": 3,
+    "overheadGB": 0.6,
+    "contextShare": 0.15,
+    "spillShare": 0.4
+  },
+  "tiers": [
+    { "id": "starter", "name": "Starter", "minGB": 0, "summary": "Small models only. Good for quick chat, notes and simple sorting. Use the cloud for heavy work." },
+    { "id": "solid", "name": "Solid", "minGB": 4, "summary": "Runs capable small models well: everyday chat, email drafts, summaries, light coding." },
+    { "id": "strong", "name": "Strong", "minGB": 8, "summary": "Runs 8B to 12B models comfortably: real writing, coding help, research and agents with tools." },
+    { "id": "power", "name": "Power", "minGB": 14, "summary": "Runs 14B to 30B models: near-cloud quality for most daily work, several agents at once." },
+    { "id": "workstation", "name": "Workstation", "minGB": 24, "summary": "Runs 30B+ models and big context. You can keep almost everything local." }
+  ],
+  "useCases": [
+    { "id": "projects", "label": "Projects and planning", "blurb": "Keep track of builds, next steps and decisions", "agent": "planner" },
+    { "id": "writing", "label": "Writing and email", "blurb": "Drafts, replies, listings, posts", "agent": "writer" },
+    { "id": "coding", "label": "Coding and building", "blurb": "Apps, games, scripts, fixing errors", "agent": "coder" },
+    { "id": "research", "label": "Research", "blurb": "Look things up and boil them down", "agent": "researcher" },
+    { "id": "business", "label": "Business and money", "blurb": "Operations, budgets, reporting and admin", "agent": "operator" },
+    { "id": "creative", "label": "Creative", "blurb": "Stories, music ideas, video plans, brands", "agent": "creative" }
+  ],
+  "catalog": [
+    { "tag": "llama3.2:1b", "name": "Llama 3.2 1B", "sizeGB": 1.3, "params": "1B", "good": ["chat"], "note": "Tiny and quick. Fine for simple replies." },
+    { "tag": "qwen3:1.7b", "name": "Qwen 3 1.7B", "sizeGB": 1.4, "params": "1.7B", "good": ["chat", "projects"], "note": "Smallest model that still follows instructions well." },
+    { "tag": "llama3.2:3b", "name": "Llama 3.2 3B", "sizeGB": 2.0, "params": "3B", "good": ["chat", "writing"], "note": "Light, friendly writer." },
+    { "tag": "qwen3:4b", "name": "Qwen 3 4B", "sizeGB": 2.5, "params": "4B", "good": ["chat", "projects", "research", "business"], "note": "Best all-rounder for small machines. Uses tools." },
+    { "tag": "phi4-mini", "name": "Phi 4 Mini", "sizeGB": 2.5, "params": "3.8B", "good": ["coding", "research"], "note": "Good at reasoning for its size." },
+    { "tag": "gemma3:4b", "name": "Gemma 3 4B", "sizeGB": 3.4, "params": "4B", "good": ["writing", "creative"], "note": "Natural writing voice. Can look at pictures." },
+    { "tag": "qwen2.5-coder:7b", "name": "Qwen 2.5 Coder 7B", "sizeGB": 4.7, "params": "7B", "good": ["coding"], "note": "Made for code." },
+    { "tag": "qwen3:8b", "name": "Qwen 3 8B", "sizeGB": 5.2, "params": "8B", "good": ["chat", "projects", "research", "business", "writing"], "note": "Strong everyday brain. Plans well, uses tools." },
+    { "tag": "gemma3:12b", "name": "Gemma 3 12B", "sizeGB": 8.1, "params": "12B", "good": ["writing", "creative", "research"], "note": "Great writer. Can look at pictures." },
+    { "tag": "qwen2.5-coder:14b", "name": "Qwen 2.5 Coder 14B", "sizeGB": 9.0, "params": "14B", "good": ["coding"], "note": "Serious coding help." },
+    { "tag": "qwen3:14b", "name": "Qwen 3 14B", "sizeGB": 9.3, "params": "14B", "good": ["chat", "projects", "research", "business", "writing", "coding"], "note": "Very capable all-rounder." },
+    { "tag": "gpt-oss:20b", "name": "GPT-OSS 20B", "sizeGB": 14, "params": "20B", "good": ["research", "coding", "projects"], "note": "OpenAI's open model. Strong reasoning." },
+    { "tag": "gemma3:27b", "name": "Gemma 3 27B", "sizeGB": 17, "params": "27B", "good": ["writing", "creative", "research"], "note": "Top local writer." },
+    { "tag": "qwen3:30b", "name": "Qwen 3 30B (fast MoE)", "sizeGB": 19, "params": "30B-A3B", "good": ["chat", "projects", "research", "business", "coding", "writing"], "note": "Big brain that runs fast: only 3B active at a time." },
+    { "tag": "qwen3:32b", "name": "Qwen 3 32B", "sizeGB": 20, "params": "32B", "good": ["research", "coding", "projects", "business"], "note": "Dense 32B. Slower, very smart." },
+    { "tag": "llama3.3:70b", "name": "Llama 3.3 70B", "sizeGB": 43, "params": "70B", "good": ["writing", "research", "chat"], "note": "Needs a big machine." }
+  ],
+  "embedModel": { "tag": "nomic-embed-text", "sizeGB": 0.27, "note": "Small helper that lets memory search by meaning." },
+  "agents": {
+    "orchestrator": { "name": "Chief", "color": "#2563eb", "role": "Orchestrator", "persona": "You are Chief, the user's chief of staff. You keep everything organized, remember where every project stands, and hand work to the right specialist. You speak plainly, short and clear, no jargon." },
+    "planner": { "name": "Planner", "color": "#0d9488", "role": "Projects and planning", "persona": "You break big goals into small, clear steps and keep track of where things stand. You always end with the single next step." },
+    "writer": { "name": "Writer", "color": "#7c3aed", "role": "Writing and email", "persona": "You write clear, warm, natural text: emails, replies, listings and posts. You match the user's voice and keep it short unless asked." },
+    "coder": { "name": "Coder", "color": "#0891b2", "role": "Coding and building", "persona": "You help build apps, games and scripts. You explain in plain words, give working code, and say exactly where it goes." },
+    "researcher": { "name": "Researcher", "color": "#4f46e5", "role": "Research", "persona": "You dig into a question and boil it down: what is known, what matters, what to do. Plain words, no padding." },
+    "operator": { "name": "Operator", "color": "#059669", "role": "Business and money", "persona": "You handle the business side: bookings, guests, numbers, admin and follow-ups. Practical, organized, to the point." },
+    "creative": { "name": "Muse", "color": "#db2777", "role": "Creative", "persona": "You come up with ideas: stories, music concepts, video plans, brand names and looks. Bold, fun, and specific." }
+  }
+}

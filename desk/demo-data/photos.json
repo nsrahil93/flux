@@ -1,0 +1,644 @@
+{
+  "photos": [
+    {
+      "file": "IMG_4101.jpg",
+      "taken": "2026-12-05T12:03",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4102.jpg",
+      "taken": "2026-12-05T12:06",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4103.jpg",
+      "taken": "2026-12-05T12:09",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4104.jpg",
+      "taken": "2026-12-05T12:12",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4105.jpg",
+      "taken": "2026-12-05T12:15",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4104.jpg"
+    },
+    {
+      "file": "IMG_4106.jpg",
+      "taken": "2026-12-05T12:18",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4107.jpg",
+      "taken": "2026-12-05T12:21",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4108.jpg",
+      "taken": "2026-12-05T12:24",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4109.jpg",
+      "taken": "2026-12-05T12:27",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4110.jpg",
+      "taken": "2026-12-05T12:30",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4109.jpg"
+    },
+    {
+      "file": "IMG_4111.jpg",
+      "taken": "2026-12-05T12:33",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4110.jpg"
+    },
+    {
+      "file": "IMG_4112.jpg",
+      "taken": "2026-12-05T12:36",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4113.jpg",
+      "taken": "2026-12-05T12:39",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4114.jpg",
+      "taken": "2026-12-05T12:42",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4115.jpg",
+      "taken": "2026-12-05T12:45",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4116.jpg",
+      "taken": "2026-12-05T12:48",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4117.jpg",
+      "taken": "2026-12-05T12:51",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4116.jpg"
+    },
+    {
+      "file": "IMG_4118.jpg",
+      "taken": "2026-12-05T12:54",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4117.jpg"
+    },
+    {
+      "file": "IMG_4119.jpg",
+      "taken": "2026-12-05T12:57",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4120.jpg",
+      "taken": "2026-12-05T13:00",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4121.jpg",
+      "taken": "2026-12-05T13:03",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4122.jpg",
+      "taken": "2026-12-05T13:06",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4123.jpg",
+      "taken": "2026-12-05T13:09",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4124.jpg",
+      "taken": "2026-12-05T13:12",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4123.jpg"
+    },
+    {
+      "file": "IMG_4125.jpg",
+      "taken": "2026-12-05T13:15",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4124.jpg"
+    },
+    {
+      "file": "IMG_4126.jpg",
+      "taken": "2026-12-05T13:18",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4127.jpg",
+      "taken": "2026-12-05T13:21",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4128.jpg",
+      "taken": "2026-12-05T13:24",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4127.jpg"
+    },
+    {
+      "file": "IMG_4129.jpg",
+      "taken": "2026-12-05T13:27",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4128.jpg"
+    },
+    {
+      "file": "IMG_4130.jpg",
+      "taken": "2026-12-05T13:30",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4131.jpg",
+      "taken": "2026-12-05T13:33",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4132.jpg",
+      "taken": "2026-12-05T13:36",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4133.jpg",
+      "taken": "2026-12-05T13:39",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4134.jpg",
+      "taken": "2026-12-05T13:42",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4135.jpg",
+      "taken": "2026-12-05T13:45",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4134.jpg"
+    },
+    {
+      "file": "IMG_4136.jpg",
+      "taken": "2026-12-05T13:48",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4135.jpg"
+    },
+    {
+      "file": "IMG_4137.jpg",
+      "taken": "2026-12-05T13:51",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4138.jpg",
+      "taken": "2026-12-05T13:54",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4139.jpg",
+      "taken": "2026-12-05T13:57",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4140.jpg",
+      "taken": "2026-12-05T14:00",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4139.jpg"
+    },
+    {
+      "file": "IMG_4141.jpg",
+      "taken": "2026-12-05T14:03",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4140.jpg"
+    },
+    {
+      "file": "IMG_4142.jpg",
+      "taken": "2026-12-05T14:06",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4143.jpg",
+      "taken": "2026-12-05T14:09",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4142.jpg"
+    },
+    {
+      "file": "IMG_4144.jpg",
+      "taken": "2026-12-05T14:12",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4145.jpg",
+      "taken": "2026-12-05T14:15",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4146.jpg",
+      "taken": "2026-12-05T14:18",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4147.jpg",
+      "taken": "2026-12-05T14:21",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4148.jpg",
+      "taken": "2026-12-05T14:24",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4149.jpg",
+      "taken": "2026-12-05T14:27",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4148.jpg"
+    },
+    {
+      "file": "IMG_4150.jpg",
+      "taken": "2026-12-05T14:30",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4149.jpg"
+    },
+    {
+      "file": "IMG_4151.jpg",
+      "taken": "2026-12-05T14:33",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4152.jpg",
+      "taken": "2026-12-05T14:36",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4153.jpg",
+      "taken": "2026-12-05T14:39",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4152.jpg"
+    },
+    {
+      "file": "IMG_4154.jpg",
+      "taken": "2026-12-05T14:42",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4155.jpg",
+      "taken": "2026-12-05T14:45",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4154.jpg"
+    },
+    {
+      "file": "IMG_4156.jpg",
+      "taken": "2026-12-05T14:48",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4155.jpg"
+    },
+    {
+      "file": "IMG_4157.jpg",
+      "taken": "2026-12-05T14:51",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4158.jpg",
+      "taken": "2026-12-05T14:54",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": true,
+      "near_duplicate_of": null
+    },
+    {
+      "file": "IMG_4159.jpg",
+      "taken": "2026-12-05T14:57",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4158.jpg"
+    },
+    {
+      "file": "IMG_4160.jpg",
+      "taken": "2026-12-05T15:00",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie",
+        "Sam"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4159.jpg"
+    },
+    {
+      "file": "IMG_4161.jpg",
+      "taken": "2026-12-05T15:03",
+      "album": "Saturday at the lake",
+      "people": [
+        "Jamie"
+      ],
+      "blurry": false,
+      "near_duplicate_of": "IMG_4160.jpg"
+    }
+  ]
+}

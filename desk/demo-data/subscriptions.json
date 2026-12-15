@@ -1,0 +1,31 @@
+{
+  "subscriptions": [
+    {
+      "name": "FitBox",
+      "status": "free trial",
+      "trial_ends": "2026-12-11",
+      "price_after_trial": 39.0,
+      "last_used": "2026-11-18",
+      "uses_total": 2,
+      "cancel_at": "fitbox.example/account/membership"
+    },
+    {
+      "name": "StreamMax",
+      "status": "active",
+      "price": 15.49,
+      "last_used": "2026-12-09"
+    },
+    {
+      "name": "TuneWave Music",
+      "status": "active",
+      "price": 10.99,
+      "last_used": "2026-12-10"
+    },
+    {
+      "name": "CloudStore 200 GB",
+      "status": "active",
+      "price": 2.99,
+      "last_used": "2026-12-10"
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+// Run with node test/engine.mjs. Test uses a new database and blocks all fetches.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-engine-'));
+process.env.HARNESS_DATA_DIR = temp;
+process.env.HARNESS_ENABLE_MODELS = '0';
+let attempts = 0;
+globalThis.fetch = async () => { attempts++; throw Error('No network in rehearsal'); };
+const H = await import('../server/harness.js');
+const B = await import('../server/brains.js');
+const { db, setSetting } = await import('../server/db.js');
+const conflict = fn => assert.throws(fn, {status: 409});
+try {
+  setSetting('mainModel', 'fixture');
+  setSetting('brainMode', 'cloud');
+  assert.equal(B.modelsEnabled, false);
+  assert.equal(B.startOllama(), false);
+  assert.equal((await B.ollamaStatus()).disabled, true);
+  assert.deepEqual(await B.ollamaModels(), []);
+  assert.equal(await B.embed('blocked'), null);
+  await assert.rejects(B.ollamaPull('fixture'), {status: 403});
+  await assert.rejects(B.ollamaDelete('fixture'), {status: 403});
+  await assert.rejects(B.chat('ollama:fixture', [], () => {}), {status: 403});
+  await assert.rejects(B.chatOnce('openrouter:fixture', []), {status: 403});
+
+  const [chief] = H.seedTeam(['projects']);
+  assert.equal(H.seedTeam(['projects','writing','business','coding','research','creative']).length, 7);
+  const talk = async text => {
+    const events = [];
+    await H.talk(chief.id, text, e => events.push(e));
+    assert.equal(events.at(-1).type, 'done');
+    assert.equal(events.at(-1).used, 'rehearsal');
+    return events;
+  };
+  const plan = await talk('Start a project to organize rental bills');
+  assert.equal(plan.find(e => e.type === 'handoff').agent.name, 'Operator');
+  assert.equal(H.listProjects()[0].steps.length, 3);
+  assert.equal(H.listProjects()[0].name, 'Organize rental bills');
+  const [d] = H.listDecisions();
+  assert.equal(d.project_id, H.listProjects()[0].id);
+  assert.match(await H.explainDecision(d.id), /records your answer only/);
+  conflict(() => H.answerDecision(d.id,'yes'));
+  conflict(() => H.answerDecision(d.id,'yes','bad'));
+  assert.throws(() => H.answerDecision(d.id,'anything',d.version),{status:400});
+  H.answerDecision(d.id,'later',d.version);
+  assert.equal(H.listDecisions().length, 0);
+  const [snooze] = H.listDecisions(true);
+  assert.ok(snooze.snooze_until - Date.now() > 14395000);
+  conflict(() => H.answerDecision(d.id,'yes',snooze.version));
+  db.prepare('UPDATE decisions SET snooze_until=? WHERE id=?').run(Date.now()-1,d.id);
+  const [fresh] = H.listDecisions();
+  conflict(() => H.answerDecision(d.id,'yes',d.version));
+  assert.equal(H.answerDecision(d.id,'yes',fresh.version).status,'answered');
+  conflict(() => H.answerDecision(d.id,'yes',fresh.version));
+  assert.equal(H.listDecisionReceipts().length, 2);
+
+  await talk('Remember that my office is in Miami');
+  assert.equal(H.listFacts().length, 0);
+  const [save] = H.listDecisions();
+  assert.equal(save.actionType,'remember');
+  H.answerDecision(save.id,'yes',save.version);
+  assert.equal(H.listFacts('Miami').length, 1);
+  assert.equal(H.memoryGraph().links.length, 1);
+  assert.match((await talk('What do you remember about Miami?'))[0].text,/Miami/);
+  assert.doesNotMatch((await talk('What do you remember about Tucson?'))[0].text,/Miami/);
+  assert.match((await talk('What should I focus on today?'))[0].text,/Collect the source/);
+  await talk('Mark the next step done');
+  const [check] = H.listDecisions();
+  assert.equal(check.actionType,'done');
+  assert.equal(H.listProjects()[0].doneCount, 0);
+  H.setStep(H.listProjects()[0].next.id,{text:'Check the revised bill'});
+  conflict(() => H.answerDecision(check.id,'yes',check.version));
+  const [invalidated] = H.listDecisions();
+  assert.equal(invalidated.stale, true);
+  conflict(() => H.answerDecision(check.id,'yes',invalidated.version));
+  H.answerDecision(check.id,'no',invalidated.version);
+  assert.equal(H.listProjects()[0].doneCount, 0);
+  await talk('Mark the next step done');
+  const [recheck] = H.listDecisions();
+  H.answerDecision(recheck.id,'yes',recheck.version);
+  assert.equal(H.listProjects()[0].doneCount, 1);
+  await talk('I left off comparing dates');
+  const [note] = H.listDecisions();
+  assert.equal(note.actionType,'leftoff');
+  assert.equal(H.listProjects()[0].left_off, null);
+  H.answerDecision(note.id,'yes',note.version);
+  assert.equal(H.listProjects()[0].left_off,'comparing dates');
+  const forged = H.createDecision({question:'Use the old template?',proposal:{type:'remember',fact:{text:'unwanted'}}});
+  const [plain] = H.listDecisions();
+  assert.equal(plain.actionType, 'record');
+  db.prepare('UPDATE decisions SET context=? WHERE id=?').run('Changed',forged);
+  conflict(() => H.answerDecision(forged,'yes',plain.version));
+  H.answerDecision(forged,'yes',H.listDecisions()[0].version);
+  assert.equal(H.listFacts().length, 1);
+  setSetting('sampleActive',true);
+  setSetting('sampleProject',{ name: 'Rental project', doneCount:1, steps:[{},{}], left_off:'Water bill changed to $68.', next:{ text:'Review new date.' } });
+  for (const q of ['Where did I leave off on the sample rental project?', 'What happened to the water bill?']) {
+    const answer = await talk(q);
+    assert.match(answer[0].text,/\$68/);
+    assert.match(answer[0].text,/Review new date/);
+  }
+  assert.match((await talk('Mark the next sample step done'))[0].text,/cannot approve/);
+  assert.equal(H.listDecisions().length, 0);
+  assert.equal(H.listProjects().length, 1);
+  assert.equal(attempts, 0);
+  console.log('PASS. Chief and specialist handoff, read-only sample, approvals, stale checks, snooze, receipt history, project edits, memory graph and search. Zero network attempts.');
+} finally {
+  db.close();
+  fs.rmSync(temp, { recursive: true, force: true });
+}

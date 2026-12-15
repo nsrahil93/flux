@@ -1,0 +1,26 @@
+{
+  "name": "flux",
+  "version": "0.2.37",
+  "private": true,
+  "type": "module",
+  "description": "Flux shared projects and live agent conversations",
+  "scripts": {
+    "dev": "concurrently -k -n server,app -c blue,green \"node --watch server/workspace.js --dev\" \"vite\"",
+    "server": "node server/workspace.js",
+    "build": "vite build",
+    "start": "node server/workspace.js",
+    "test": "node test/engine.mjs && node test/desk.mjs && node test/integration.mjs && node test/sam.mjs && node --test test/extras.mjs && node test/flux.mjs && node --test test/workTools.mjs test/claudeRoom.mjs test/codexRoom.mjs test/roster.mjs test/ollamaRoom.mjs test/room.mjs test/vault.mjs test/workbench.mjs test/localReply.mjs test/reviewCheck.mjs test/guide.mjs test/reopen.mjs test/providerPaths.mjs test/registration.mjs test/rehearsal.mjs test/continuation.mjs test/recipientProof.mjs",
+    "test:foundation": "node --test test/guide.mjs test/reopen.mjs test/providerPaths.mjs test/room.mjs test/roster.mjs test/workbench.mjs test/localReply.mjs test/vault.mjs test/claudeRoom.mjs test/codexRoom.mjs test/ollamaRoom.mjs test/workTools.mjs test/registration.mjs test/rehearsal.mjs test/continuation.mjs test/recipientProof.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "systeminformation": "^5.25.11"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.0.7"
+  }
+}
