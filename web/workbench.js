@@ -10,13 +10,25 @@ export function exactCheckText(items) {
 // Threads can outlive the task, its permission and the checks on its file.
 // Describe what was recorded without presenting it as a current instruction.
 export function revisionCheckText(task){
- if(task?.needsRevision)return 'Review only. Revise the task before saving a file.';
+ if(task?.savedReviewIssue)return 'Check Undo in the saved receipt first.';
+ if(task?.needsRevision){
+   if(task.receipt||task.status==='stale')return 'See Work for the current file and its history.';
+   return 'Review only. Nothing will be saved.';
+ }
  const checks=numericFields(task?.exactChecks).map(c=>c.field+' = '+c.value);
  return checks.length?'Recorded check for this revision · '+checks.join(', ')+'. See Work for the current result.':'';
 }
 
+// Distinguish a plain answer already in the conversation from a draft
+// that still needs the reader's attention. Never apply this to history.
+export function chatAnswerReady(task){
+ return !!(task?.answeredQuestion&&task.needsRevision&&task.room&&task.status==='draft'&&
+   !task.receipt&&!task.proposal&&!task.savedReviewIssue&&!task.localDraftIssue);
+}
 export function previewIssueTitle(task){
- if(task?.savedReviewIssue)return 'Check the saved number';
+ if(chatAnswerReady(task))return 'Answered';
+ if(task?.answeredQuestion)return 'Review only';
+ if(task?.savedReviewIssue)return task.filePermissionIssue?'Check the saved file':'Check the saved number';
  switch(task?.localDraftIssue){
   case 'unbound':return 'Check this older draft';
   case 'expired':return 'Preview expired';
@@ -49,6 +61,7 @@ export function changeText(r){
 export function teamText(r){
  const t=r?.team,c=r?.comparison,manual=r?.savedBy==='you';
  if(!t||!r.after||t.after!==r.after)return '';
+ if(t.filePermissionIssue)return 'Permission unconfirmed · This save does not guide team selection.';
  if(t.numberUnverified)return 'Calculation unverified · This result does not guide team selection.';
  if(t.unconfirmed)return 'Earlier author unverified · This result does not guide team selection.';
  const name=a=>a?.provider==='codex'?'Codex':a?.provider==='claude'?'Claude':
@@ -106,7 +119,15 @@ export function comparisonText(c,receipt){
  }
  return c.label;
 }
-export function reviewTitle(c,receipt){
+// Two replies can agree on the same wrong value. Use the checks for
+// this draft only. Earlier saved receipts retain their own evidence.
+function failedRequirement(task){
+ return !!task?.checks?.some(check=>check?.ok===false);
+}
+export function reviewTitle(c,receipt,task){
+ if(!receipt&&!task?.receipt&&task?.needsRevision)return 'Review only';
+ if(!receipt&&failedRequirement(task)&&c.matches)return 'This draft needs a fix';
+ if(c.filePermissionIssue)return 'Check the saved file';
  if(c.numberUnverified)return 'Saved number needs review';
  if(c.identityNote==='unknown'||c.identityNote==='missing')return 'Second reviewer unverified';
  const personal=receipt?.savedBy==='you'||receipt?.manualDifference;
@@ -123,8 +144,17 @@ export function needsReview(c){
  return !!c&&!c.matches&&(c.whole?!c.available:c.expected===null);
 }
 // A role describes a plan. It is not evidence that the result was checked.
-export function reviewLabel(review,comparison,completed=false){
+export function reviewRationale(review,task){
+ if(task?.needsRevision&&!task.receipt){
+   return task.answeredQuestion?'The team answered in chat.': 'The team can answer in chat. Revise the task to request a file change.';
+ }
+ return review?.reason||'';
+}
+export function reviewLabel(review,comparison,completed=false,task){
+ if(!completed&&!task?.receipt&&task?.needsRevision)return 'Review only';
+ if(!completed&&!task?.receipt&&failedRequirement(task)&&comparison?.matches)return 'Request check failed';
  if(!review)return '';
+ if(review.filePermissionIssue)return 'Permission unconfirmed';
  if(review.numberUnverified)return 'Calculation unverified';
  if(review.changed)return 'Review changed';
  if(review.personalOnly)return 'Personal review only';
@@ -243,12 +273,17 @@ export function createWorkbench({api,esc,go,notice,getSettings}) {
   const limited=(t?.savedReviewIssue||t?.status==='checked')&&recorded?.undoState!=='available';
   const actionLabel=r=>r.action==='import'&&r.origin==='sample'?'Sample added':
     ({undo:'Undid change',apply:'Saved copy',import:'Copied in'})[r.action];
-  const reviewCard=(c,receipt=null)=>{
+  const reviewCard=(c,receipt=null,subject=t)=>{
+    const readOnly=!receipt&&!subject?.receipt&&subject?.needsRevision;
+    const failed=!receipt&&failedRequirement(subject)&&c?.matches;
     if(!c)return '';
-    const choosing=!receipt&&c.whole&&c.available&&!c.matches;
-    const self=c.self&&c.matches&&!c.edited;
-    return `<div class="wb-compare ${c.matches?'is-match':''}${choosing?' wb-decide':''}" role="status">
-      <b>${esc(reviewTitle(c,receipt))}</b><span>${esc(choosing?'Choose a version for the editor or write your own. Nothing saved yet.':comparisonText(c,receipt))}</span>
+    const choosing=!receipt&&!readOnly&&c.whole&&c.available&&!c.matches;
+    const self=!readOnly&&!failed&&c.self&&c.matches&&!c.edited;
+    const message=readOnly?'This is a suggestion. Nothing will be saved.':
+      failed?'The replies agree, but the draft failed a required check. Nothing was saved.':
+      choosing?'Choose a version for the editor or write your own. Nothing saved yet.':comparisonText(c,receipt);
+    return `<div class="wb-compare ${c.matches&&!failed&&!readOnly?'is-match':''}${choosing?' wb-decide':''}" role="status">
+      <b>${esc(reviewTitle(c,receipt,subject))}</b><span>${esc(message)}</span>
       ${self?'<small>A self-check cannot improve the model’s ranking.</small>':''}</div>`;
   };
   const comparePanel=(difference,c)=>{
@@ -263,7 +298,8 @@ export function createWorkbench({api,esc,go,notice,getSettings}) {
    </div><div id="wb-both" hidden></div>`;
   };
   const choosing=!!t?.difference&&t?.status==='draft';
-  const reviewInfo=t?.review?`<p class="wb-hint"><span data-review-label>${esc(reviewLabel(t.review,recorded?.comparison||t.comparison,t.status==='checked'))}</span> · ${esc(t.review.reason)}</p>`:'';
+  const answerReady=chatAnswerReady(t);
+  const reviewInfo=t?.review?`<p class="wb-hint"><span data-review-label>${esc(answerReady?'File unchanged':reviewLabel(t.review,recorded?.comparison||t.comparison,t.status==='checked',t))}</span> · ${esc(answerReady?'Choose Revise task to request an edit.':reviewRationale(t.review,t))}</p>`:'';
   const team=locked?'':`<div class="wb-row">${button('team','Choose a team →')}<small>Review the file and recipients before sending.</small></div>`;
  const actions=data.receipts.map(r=>`<details><summary>${actionLabel(r)} · ${esc(r.path)} · ${originLabel(r.origin,data.sampleProject)}${r.undone?' · Undone':''}</summary>
    <small>${new Date(r.created).toLocaleString()} · ${r.after?esc(r.after.slice(0,12)):'File removed'}</small>
@@ -535,12 +571,12 @@ export function createWorkbench({api,esc,go,notice,getSettings}) {
       const oldHint=get('[data-comparison-hint]');
       if(oldHint)oldHint.hidden=true;
       const label=get('[data-review-label]');
-      if(label)label.textContent=reviewLabel(t.review,preview.comparison);
+      if(label)label.textContent=reviewLabel(t.review,preview.comparison,false,{...t,checks:preview.checks});
       const out=get('#wb-preview');
       const differs=preview.comparison&&!preview.comparison.matches;
       const missing=needsReview(preview.comparison);
-      const save=t.needsRevision?'<p>Review only. Revise the task before saving a file.</p>':differs?`<label class="wb-tick"><input id="wb-own" type="checkbox"> I reviewed ${missing?'this draft myself':'this difference'} and want to save my version.</label><button class="btn" type="button" data-action="save-own" disabled>Save my version</button>`:button('apply','Approve & save private copy',true);
-      out.innerHTML=`<h4>${preview.ok?(t.needsRevision?'Draft checked':missing?'Check before saving':differs?'Choose what to save':'Ready to review'):'This draft needs a fix'}</h4>${reviewCard(preview.comparison)}${checks(preview.checks)}<pre>${esc(preview.diff)}</pre>${preview.ok?save:'<p>No file changed. Edit the draft and check again.</p>'}`;
+      const save=t.needsRevision?'':differs?`<label class="wb-tick"><input id="wb-own" type="checkbox"> I reviewed ${missing?'this draft myself':'this difference'} and want to save my version.</label><button class="btn" type="button" data-action="save-own" disabled>Save my version</button>`:button('apply','Approve & save private copy',true);
+      out.innerHTML=`<h4>${t.needsRevision?'Review only':preview.ok?(missing?'Check before saving':differs?'Choose what to save':'Ready to review'):'This draft needs a fix'}</h4>${t.needsRevision?'<p role="status">Nothing will be saved. These checks describe the proposed changes only.</p>':reviewCard(preview.comparison,null,{...t,checks:preview.checks})}${checks(preview.checks)}<pre>${esc(preview.diff)}</pre>${preview.ok||t.needsRevision?save:'<p>No file changed. Edit the draft and check again.</p>'}`;
       const own=out.querySelector('#wb-own');
       if(own)own.onchange=()=>{out.querySelector('[data-action="save-own"]').disabled=!own.checked};
       out.scrollIntoView({block:'nearest'});break;

@@ -96,12 +96,27 @@ function clearCalculation(raw,clean,target,path){
 
 // Parse the field and number once for both the task's file check and
 // the conversation. Extracting a number does not authorize saving it.
-function fieldOrder(path,sentence){
+// "The delay" is shorthand only for the familiar setting on a simple
+// file. A genuine field named delay always wins. A second number, a
+// nested record or another timer makes inferring a field inappropriate.
+function delayKey(source){
+  const obj=typeof source==='string'&&readNumbers(source);
+  if(!obj)return null;
+  if(Object.hasOwn(obj,'delay'))return Number.isSafeInteger(obj.delay)?'delay':null;
+  if(!Number.isSafeInteger(obj.doubleClickMs))return null;
+  for(const [name,value] of Object.entries(obj)){
+    if(name==='doubleClickMs')continue;
+    if(!/^(?:label|name|title|description)$/i.test(name)||typeof value!=='string')return null;
+  }
+  return 'doubleClickMs';
+}
+function fieldOrder(path,sentence,source){
   const direct=sentence.match(/^(?:(?:edit|update)\s+([\w./-]+\.json)\s+to\s+)?(?:please\s+)?(?:set|change|update)\s+(?:the\s+)?([a-z_][a-z0-9_]{0,63})\s*(?:\s+to\s+|=\s*)(-?(?:0|[1-9]\d{0,15}))(?:\s+(ms|milliseconds?))?$/i);
   const reverse=sentence.match(/^(?:please\s+)?use\s+(-?(?:0|[1-9]\d{0,15}))\s+as\s+(?:the\s+)?([a-z_][a-z0-9_]{0,63})(?:\s+(?:number|value))?$/i);
   const required=sentence.match(/^the\s+required\s+([a-z_][a-z0-9_]{0,63})\s+is\s+(-?(?:0|[1-9]\d{0,15}))(?:\s+(ms|milliseconds?))?$/i);
   if(!direct&&!reverse&&!required)return null;
-  const field=direct?.[2]??reverse?.[2]??required[1];
+  const requested=direct?.[2]??reverse?.[2]??required[1];
+  const field=direct&&requested==='delay'?(delayKey(source)??requested):requested;
   const digits=direct?.[3]??reverse?.[1]??required[2];
   if(digits==='-0')return null;
   const value=Number(digits);
@@ -112,11 +127,11 @@ function fieldOrder(path,sentence){
 function fieldSentences(title){
   return title.split(/(?<=[.!?;])\s+|\r?\n/).map(s=>s.trim().replace(/[.!;]$/,'').trim());
 }
-export function exactGoals(path,title){
+export function exactGoals(path,title,source){
   if(!/\.json$/i.test(path))return [];
   const goals=[];
   for(const sentence of fieldSentences(title.replace(/^\[AI-typed: [\w -]{1,48}\]\s*/i,''))){
-    const goal=fieldOrder(path,sentence);
+    const goal=fieldOrder(path,sentence,source);
     if(goal&&!goals.some(x=>x.field===goal.field&&x.value===goal.value))goals.push(goal);
   }
   return goals;
@@ -125,12 +140,12 @@ export function exactGoals(path,title){
 // A direct request for a number must stand on its own or include only
 // recognized context. An unrelated sentence can take it back, even if
 // the file, the requested number and every team member agree.
-function clearFieldOrder(path,title,goal){
+function clearFieldOrder(path,title,goal,source){
   const sample=path==='registration.json'&&goal.field==='doubleClickMs';
   let found=false;
   for(const line of fieldSentences(title.trim().replace(/^\[AI-typed: (?:Codex|Claude)\]\s+/,''))){
     if(!line)continue;
-    const request=fieldOrder(path,line);
+    const request=fieldOrder(path,line,source);
     if(request){
       if(found||request.field!==goal.field||request.value!==goal.value)return false;
       found=true;continue;
@@ -142,9 +157,9 @@ function clearFieldOrder(path,title,goal){
   return found;
 }
 
-function unclearFieldOrder(path,words,clean,target,goals){
+function unclearFieldOrder(path,words,clean,target,goals,source){
   if(!target.sole||!words)return false;
-  if(goals.length)return goals.length!==1||words!==clean||!clearFieldOrder(path,words,goals[0]);
+  if(goals.length)return goals.length!==1||words!==clean||!clearFieldOrder(path,words,goals[0],source);
   // An unsupported spelling, unit, question or different path must not
   // silently lose its constraints and become a free choice for the team.
   return !target.handoff&&clean.toLowerCase().includes(target.field.toLowerCase())&&
@@ -199,7 +214,7 @@ export function reviewTarget(path,source,goals=[],title=''){
     else target.unclearTiming=true;
   }
   const normalized=words.normalize('NFKC').replace(/[\p{Cf}\u034f\ufe00-\ufe0f*~\x60]/gu,'');
-  if(unclearFieldOrder(path,words,normalized,target,goals)||
+  if(unclearFieldOrder(path,words,normalized,target,goals,source)||
      (target.handoff&&!clearCalculation(words,normalized,target,path))||
      (!target.handoff&&withheldEdit(normalized,selected))){
     target.handoff=true;
@@ -215,11 +230,381 @@ function delegatedNumber(path,title,field){
   const words=title.trim().replace(/^\[AI-typed: (?:Claude|Codex)\]\s+/,'').replace(/[ \t]+/g,' ');
   if(path==='registration.json'&&field==='doubleClickMs'&&
      /^(?:fix|prevent|stop) accidental double[ -](?:clicks|submissions)\. (?:let people register again deliberately|(?:keep|allow) a deliberate second entry after (?:2|two) seconds)[.!]?$/i.test(words))return true;
-  const match=/^(?:please )?(?:find|choose|select|pick|decide on|adjust|update|change|fix|correct|improve|set) (?:(?:an?|the) )?(?:(?:ordinary|appropriate|suitable|sensible|reasonable|better|new|working|safe|valid) )?([a-z_][a-z_0-9]{0,63})(?: for (?:the )?([a-z_][a-z_0-9]{0,63}))?(?:\. The request has no required calculation)?[.!]?$/i.exec(words);
+  // "Find the value" asks for a lookup. "Find an ordinary value"
+  // delegates a new choice. A named field must still match exactly.
+  if(/^(?:please )?find an? (?:ordinary|appropriate|suitable|sensible|reasonable|better|new|working|safe|valid|good) (?:value|number)[.!]?$/i.test(words))return true;
+  const named=/^(?:please )?(?:choose|select|pick) (?:a |the )?new ([a-z_][a-z0-9_]{0,63}) value(?:, please)?[.!]?$/i.exec(words);
+  if(named)return named[1]===field;
+  const match=/^(?:please )?(?:choose|select|pick|decide on|adjust|update|change|fix|correct|improve|set) (?:(?:an?|the) )?(?:(?:ordinary|appropriate|suitable|sensible|reasonable|better|new|working|safe|valid) )?([a-z_][a-z_0-9]{0,63})(?: for (?:the )?([a-z_][a-z_0-9]{0,63}))?(?:\. The request has no required calculation)?[.!]?$/i.exec(words);
   if(!match)return false;
   const names=(name)=>name===field||/^(?:value|number|setting)$/i.test(name)||
     (/^delay$/i.test(name)&&/(?:wait|delay|ms|milliseconds)$/i.test(field));
   return names(match[1])&&(!match[2]||match[2]===field);
+}
+
+
+// Match the object the user asks us to edit. Merely referring to a file
+// somewhere in a sentence ("Make sense of the file") supplies no grant.
+function editParts(order){
+  const parts=/^(?:please |kindly )?(clean up|[a-z]+) ([\p{L}\p{N}"'“_./].*)$/iu.exec(order);
+  if(!parts||!editVerbs.has(parts[1].toLowerCase()))return null;
+  return {verb:parts[1].toLowerCase(),body:parts[2]};
+}
+function originalOrder(title){
+  return title.trim().replace(/^\[AI-typed: (?:Codex|Claude)\]\s+/,'')
+    .replace(/"(?:[^"\\]|\\.)*"|'[^']*'|“[^”]*”|[ \t]+/gu,m=>/^[ \t]/.test(m)?' ':m)
+    .replace(/[.!]$/,'').trim();
+}
+function settingInstruction(path,source,order){
+  if(!/\.json$/i.test(path))return null;
+  const fields=typeof source==='string'&&readNumbers(source);
+  const parts=editParts(order);
+  if(!fields||!parts)return null;
+  // A verb such as "add" can mean arithmetic. Never treat an operand,
+  // a suggested output or a quoted value as the name of the edit target.
+  if(!/^(?:adjust|alter|amend|change|clean up|correct|edit|expand|fix|format|improve|make|reduce|rename|repair|replace|revise|rewrite|set|shorten|simplify|tidy|update)$/.test(parts.verb))return null;
+  const body=parts.body.replace(/^(?:the|this|its|my|our) /i,'').replace(/^(?:current|existing) /i,'');
+  const raw=body.replace(/^("(?:[a-z_]\w{0,63})"|'(?:[a-z_]\w{0,63})'|“(?:[a-z_]\w{0,63})”)(?= |$|=)/i,m=>m.slice(1,-1));
+  const target=/^(?:(?:json )?(?:setting|field|property|key) )?([a-z_][a-z_0-9]{0,63})(?: (?:setting|field|property|value))?(?=$| *=| (?:to|into|as|with|in|on|from|by|for|shorter|clearer|longer|more|less|please)\b)/i.exec(raw);
+  if(!target)return null;
+  const identifier=target[1];
+  if(!validKey(identifier))return null;
+  let field=Object.hasOwn(fields,identifier)?identifier:null;
+  if(!field){
+    const keys=Object.keys(fields).filter(k=>k.toLowerCase()===identifier.toLowerCase());
+    if(keys.length>1)return {ambiguous:true};
+    field=keys[0]??(/^delay$/i.test(identifier)?delayKey(source):null);
+  }
+  if(!field)return null;
+  return {field,previous:fields[field],tail:raw.slice(target[0].length).trim()};
+}
+function settingTarget(path,source,order){
+  return settingInstruction(path,source,order)?.field??null;
+}
+
+// Bind explicit text and true/false requirements to the original task,
+// separate from the word the user wants somewhere in the file. A team
+// cannot supply a missing value or relax it through agreement.
+function literalText(raw){
+  if(!raw||raw.length>512||!raw.isWellFormed())return null;
+  let value;
+  if(raw.startsWith('"')){
+    try{value=JSON.parse(raw)}catch{return null}
+  }else if(/^'[^']+'$|^“[^“”]+”$/u.test(raw)){
+    value=raw.slice(1,-1);
+  }else{
+    if(!/^[\p{L}\p{N}_][\p{L}\p{N}\p{M} '_+/-]*$/u.test(raw)||
+        /\b(?:and|or|otherwise|either|except|but|if|instead|then|please)\b/i.test(raw))return null;
+    value=raw;
+  }
+  if(typeof value!=='string'||!value.trim()||!value.isWellFormed()||/[\p{Cc}\p{Cf}]/u.test(value))return null;
+  return value;
+}
+
+
+// A value in a note can be changed only in place. Bind the complete
+// before and after versions without storing the original text in a task.
+function singleReplacement(kind,source,index,previous,value){
+ const next=source.slice(0,index)+value+source.slice(index+previous.length);
+ return {kind,field:null,original:hash(source),expected:hash(next)};
+}
+const unclearTarget=()=>({kind:'target',field:null,unclear:true});
+const missingTime=()=>({kind:'clock',field:null,unclear:true});
+const writtenHours='one two three four five six seven eight nine ten eleven twelve'.split(' ');
+const literalClock=/(?:0?[1-9]|1[0-2])(?::[0-5][0-9])? ?[ap]m|(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|noon|midnight/i;
+const hourWords=writtenHours.join('|');
+const exactTime=new RegExp('^(?:'+literalClock.source+'|'+hourWords+')$','i');
+const clockInText=new RegExp('(?<![\\p{L}\\p{N}_:.+/-])(?:'+literalClock.source+'|'+hourWords+')(?![\\p{L}\\p{N}_:+/-])','giu');
+const requestTime=/^(?:(?:the|this|my|our) )?(?:event )?(?:(start|end|opening|closing) )?(?:time|hour)(?: in (?:this|the) (?:file|note|document))? (to|with|from|=) (.+)$/i;
+function timeInContext(source,hit,role){
+ // A number at the end of "the bus returns at ..." is not an event start.
+ // Only an identified time or an isolated clock can be the requested value.
+ const before=source.slice(0,hit.index).split(/[\r\n]|[.!?] +/u).at(-1).trim();
+ const after=source.slice(hit.index+hit[0].length).split(/[\r\n]/u)[0];
+ if(!/^(?:$|[.!?,;](?:\s|$)|\s+(?:today|tomorrow|on|in|at|and|for|every|with|to)\b)/i.test(after))return false;
+ if(!before)return !role&&source.trim()===hit[0];
+ const start=/^(?:(?:the|our|this) )?(?:(?:event|meeting|show|session|class|party|workshop|conference|presentation|concert|lesson|game|program) )?(?:starts?|begins?|opens?|start time|opening time|doors open)(?: at| is|:| at:)?$/i;
+ const end=/^(?:(?:the|our|this) )?(?:(?:event|meeting|show|session|class|party|workshop|conference|presentation|concert|lesson|game|program) )?(?:ends?|finishes|closes?|end time|closing time|doors close)(?: at| is|:| at:)?$/i;
+ const general=/^(?:(?:the|our|this) )?(?:(?:event|meeting|show|session|class|party|workshop|conference|presentation|concert|lesson|game|program) )?(?:time(?: is|:)?|at|is at|meet at|begins at)$/i;
+ if(end.test(before))return !role||role==='end'||role==='closing';
+ if(start.test(before)||general.test(before))return role!=='end'&&role!=='closing';
+ return false;
+}
+function structuredHour(source,role,value,prior){
+ const obj=readNumbers(source);
+ if(!obj)return missingTime();
+ const wanted=role==='closing'||role==='end'?'end':'start';
+ const candidates=Object.keys(obj).filter(k=>[wanted,wanted+'time',...(!role?['time']:[])].includes(k.toLowerCase()));
+ if(candidates.length===0)return {kind:'clock',field:null,unlocated:true};
+ if(candidates.length!==1)return missingTime();
+ const field=candidates[0];
+ const number=s=>writtenHours.indexOf(s.toLowerCase())+1;
+ const next=number(value);
+ // Do not convert a written hour into an arbitrary minute count or
+ // silently invent a time zone or an AM/PM conversion.
+ if(!next||!Number.isSafeInteger(obj[field])||obj[field]<0||obj[field]>23||
+    (prior!==null&&(!number(prior)||number(prior)!==obj[field])))return missingTime();
+ return {kind:'hour',field,value:next};
+}
+function clockInstruction(task,source,order){
+ const parts=editParts(order);
+ if(!parts||!/^(?:adjust|alter|change|correct|edit|fix|move|replace|set|update)$/.test(parts.verb))return null;
+ const phrase=requestTime.exec(parts.body);
+ if(!phrase)return null;
+ let value=phrase[3],prior=null;
+ if(phrase[2].toLowerCase()==='from'){
+  const both=value.split(/ to /i);
+  if(both.length!==2||!exactTime.test(both[0]))return missingTime();
+  [prior,value]=both;
+ }
+ if(!exactTime.test(value))return missingTime();
+ // A request to draft a new note with a written time is an edit, but
+ // there is no original for a replacement check. Never publish a guess.
+ if(source===undefined&&prior===null&&writtenHours.includes(value.toLowerCase())&&
+    /\.(?:txt|md|markdown)$/i.test(task.path))return {kind:'clock',field:null,unlocated:true};
+ if(typeof source!=='string'||!source.trim())return missingTime();
+ const role=phrase[1]?.toLowerCase();
+ if(/\.json$/i.test(task.path)){
+  // A literal key called "time" is a normal setting when named directly.
+  if(!role&&settingInstruction(task.path,source,order))return null;
+  return structuredHour(source,role,value,prior);
+ }
+ if(!/\.(?:md|txt|markdown)$/i.test(task.path))return missingTime();
+ if(/\b\d{1,2}:\d\d[:.]\d|\b\d{1,2}\s*[ap]\.m\b|\bo[’']clock\b/i.test(source))return missingTime();
+ const hits=[...source.matchAll(clockInText)];
+ if(hits.length>1||prior!==null&&(!hits.length||prior.toLowerCase()!==hits[0][0].toLowerCase()))return missingTime();
+ if(!hits.length){
+  if(/[\p{N}{}]|\b(?:when|unknown|pending|unscheduled|tbd|later|time|date)\b/iu.test(source))return missingTime();
+  return {kind:'clock',field:null,unlocated:true};
+ }
+ const [slot]=hits;
+ if(!timeInContext(source,slot,role))return missingTime();
+ return singleReplacement('clock',source,slot.index,slot[0],value);
+}
+// Do not infer permission to edit an open copy from a command directed
+// at a calendar, a different file, a file name or a future action.
+// A location phrase must refer to a place in the selected document.
+function immediateDocument(order,path,named){
+ const parts=editParts(order);
+ if(!parts)return true;
+ const {verb,body}=parts;
+ const object=body.replace(/^(?:a|an|the|this|that|my|our|its) /i,'');
+ const namedPath=path&&(object===path||object.startsWith(path+' '));
+ if(/^(?:rename|move|remove|delete)$/.test(verb)&&
+    (namedPath||/^(?:(?:current|selected|private) )?(?:file|document|note|page|record|folder|directory|filename|file name)\b/i.test(object)))return false;
+ // A file path is a target. Following words must not be taken as an
+ // unrestricted directive, even if there is no recognized time in them.
+ if(namedPath&&object!==path&&!/^(?:please|now|to plain text|into [a-z]+)$/i.test(object.slice(path.length+1)))return false;
+ if(/\b(?:only with|with (?:my |our |explicit )?(?:ok|permission|consent|approval)|permission|go[- ]ahead|sign[- ]off|provided|conditional|hence|in future|future date|proposal|hypothetical|for discussion|as a draft|just draft|only (?:show|tell|describe))\b/i.test(order))return false;
+ if(/\b(?:come|from|this|next|every) (?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|weekend|month|quarter|year)\b/i.test(order))return false;
+ if(/\b(?:calendar|inbox|clipboard|desktop|reminders?|contacts?|another|elsewhere|other (?:file|note|page|document)|file name|filename)\b/i.test(order))return false;
+ if(/\b(?:eventually|soon|shortly|sometime|someday|tomorrow|tonight|today|whenever|next (?!line\b|paragraph\b|section\b)|this (?:morning|afternoon|evening|week|weekend|month|year)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) (?:morning|afternoon|evening)|as soon as|as of|right away if|from now|at your convenience|whenever|within|pending my|following (?:my|the))\b/i.test(order))return false;
+ if(/\b(?:and then|or else|if|when|upon|only after|provided|depending|unless|except|subject to|not yet|no earlier|prior to|later on|eventually)\b/i.test(order))return false;
+ for(const file of order.matchAll(/(?:^| )([\p{L}\p{N}_.-]+\.[\p{L}\p{N}]{1,12})(?=$| )/gu)){
+  if(file[1]!==path)return false;
+ }
+ if(named?.kind==='clock'||named?.kind==='hour')return !named.unclear;
+ if(!named&&/\b(?:[0-2]?[0-9]:[0-9]{2}|[0-9]{1,2} ?[ap]m)\b/i.test(order))return false;
+ for(const m of order.matchAll(/\b(?:in|on|at|by|around|during|near|before|after|past|outside|toward|towards|starting|following|within) /gi)){
+  const rest=order.slice(m.index+m[0].length);
+  if(!/^(?:at|on|in) $/i.test(m[0]))return false;
+  if(rest===path)continue;
+  if(!/^(?:(?:the|this|my|our|its) )?(?:private )?(?:file|note|document|page|section|introduction|footer|heading|header|paragraph|title|label|button|column|row|list|sheet|code|record|schedule|config(?:uration)?|settings|end|top|bottom|beginning|start|text)(?: (?:into [a-z]+|to plain text))?$/i.test(rest))return false;
+ }
+ return true;
+}
+
+export function requestedSetting(task,source){
+  if(typeof task?.title!=='string')return null;
+  const order=originalOrder(task.title);
+  const clock=clockInstruction(task,source,order);
+  if(clock)return clock;
+  const target=settingInstruction(task.path,source,order);
+  if(!target)return null;
+  if(target.ambiguous)return {unclear:true};
+  const {field,previous,tail}=target;
+  if(typeof previous!=='string'&&typeof previous!=='boolean')return null;
+  if(!/^(?:to|from|with|as|into)\b|^=/i.test(tail))return null;
+  const unclear={field,unclear:true};
+  const literal=raw=>typeof previous==='boolean'?
+    (/^(?:true|false)$/i.test(raw)?raw.toLowerCase()==='true':null):literalText(raw);
+  let value;
+  if(/^from\b/i.test(tail)){
+    const parts=tail.slice(5).split(/ to /i);
+    if(parts.length!==2||literal(parts[0])!==previous)return unclear;
+    value=literal(parts[1]);
+  }else{
+    const matched=/^(?:(?:to|into|with|as) |=[ ]*)(.+)$/i.exec(tail);
+    if(!matched)return unclear;
+    value=literal(matched[1]);
+  }
+  return value===null?unclear:{field,value};
+}
+
+
+// A named value never confers permission for a general rewrite. A small
+// set of complete forms identifies one existing line or one JSON member.
+// Anything else that sounds specific must be clarified before saving.
+const lineChange=/^(?:(?:the|its|this|my|our) )?(?:(?:current|existing) )?(?:(event) )?(date|day|title|name|label|heading|location|venue|status|price|address|subject|description|message|color|colour|size|amount|duration|count|hours|value|text|wording)(?: in (?:this|the) (?:file|note|document))? (from|to|with|into|as|=) (.+)$/i;
+function lineLiteral(s){
+ if(/^(?:[$£€])?(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(s))return s;
+ return literalText(s);
+}
+function lineInstruction(task,source,parts){
+ if(!/\.(?:txt|md|markdown)$/i.test(task.path)||typeof source!=='string'||!parts)return null;
+ const spec=lineChange.exec(parts.body);
+ if(!spec)return null;
+ const key=spec[2].toLowerCase();
+ let value=spec[4],prior=null;
+ if(/^include /i.test(value)&&/^(?:text|wording)$/i.test(key))return null;
+ if(/^from$/i.test(spec[3])){
+  const words=value.split(/ to /i);
+  if(words.length!==2||!(prior=lineLiteral(words[0])))return unclearTarget();
+  value=words[1];
+ }
+ const quoted=/^["'“]/u.test(value);
+ value=lineLiteral(value);
+ if(!value)return unclearTarget();
+ if(!quoted&&key!=='message'&&/\b(?:for|as|only|using|with|by|via|instead|except)\b/i.test(value))return unclearTarget();
+ const slots=[];
+ for(const line of source.matchAll(/[^\n\r]+/gu)){
+  const row=line[0];
+  const pair=/^([ \t]*(?:(event) )?([a-z]+)[ \t]*:[ \t]*)(.+?)((?:[.!])?[ \t]*)$/i.exec(row);
+  const heading=/^([ \t]{0,3}#[ \t]+)(.+?)([ \t]*)$/.exec(row);
+  if(pair&&pair[3].toLowerCase()===key&&(!spec[1]||pair[2]))
+   slots.push([line.index+pair[1].length,pair[4]]);
+  else if(heading&&(key==='title'||key==='heading')&&!spec[1])
+   slots.push([line.index+heading[1].length,heading[2]]);
+ }
+ // A one-line message can be the literal body of a note.
+ if(!slots.length&&(key==='message'||key==='text')&&/^[^:\r\n]+(?:\r?\n)?$/.test(source))
+  slots.push([0,source.replace(/\r?\n$/,'')]);
+ if(slots.length!==1)return unclearTarget();
+ const [index,old]=slots[0];
+ // A second field or sentence on the same line is not part of a
+ // replaceable label. A Markdown heading with a link also needs review.
+ if(!old.trim()||prior!==null&&old!==prior||/[.!?]\s|[:;|]|[\[\]<>]/u.test(old))return unclearTarget();
+ return singleReplacement('line',source,index,old,value);
+}
+const documentObject=/^(?:(?:a|an|the|this|its|my|our) )?(?:(?:current|private|existing|selected|sample|new) )?(?:file|document|record|note|page|settings|configuration|code|script|form|project|contents? of (?:this|the) (?:file|document|note))$/i;
+// A request for an existing element of a structured file cannot be
+// satisfied by substituting some other member of the object. Allow
+// implicit event terminology only for a single recognizable time key.
+function eventField(task,source){
+ if(!/\.json$/i.test(task.path))return null;
+ const parts=editParts(originalOrder(task.title));
+ if(!parts)return null;
+ const time=/^(?:(?:this|the) file to (?:update|change) )?(?:the |this |my |our )?(?:new |incorrect |current )?(?:event )?(?:(start|opening|end|closing) )?time(?: in (?:this|the) (?:file|record|document))?$/i.exec(parts.body);
+ if(!time)return null;
+ const obj=readNumbers(source);
+ if(!obj)return unclearTarget();
+ const side=/^(?:end|closing)$/i.test(time[1]??'')?'end':'start';
+ const keys=Object.keys(obj).filter(k=>[side,side+'time',...(!time[1]?['time']:[])].includes(k.toLowerCase()));
+ if(keys.length!==1||!['string','number'].includes(typeof obj[keys[0]]))return unclearTarget();
+ return {field:keys[0]};
+}
+function structuredDestination(task,parts,source){
+ if(!/\.json$/i.test(task.path))return true;
+ const {verb,body}=parts;
+ if(body===task.path||documentObject.test(body)&&!/\b(?:note|form)$/i.test(body))return true;
+ if(eventField(task,source)?.field)return true;
+ // Explicit requests to rewrite the entire record, fix grammar or
+ // change formatting are different from replacing a named field.
+ const noun=body.replace(/^(?:a|an|the|this|my|our|its) /i,'');
+ if(/^(?:typo|typos|spelling|format|formatting|grammar|punctuation|wording|word|text)(?: in (?:this|the) (?:file|document|record))?$/i.test(noun))return true;
+ if(/^(?:change who can |(?:add|include|append|insert|write|put) .+ (?:to|in|into) (?:this|the) (?:file|document|record)$)/i.test(verb+' '+body))return true;
+ if(/^(?:the |this )?(?:file|document|record) to (?:include|add) /i.test(body))return true;
+ if(/^registration settings$/i.test(noun))return true;
+ if(/^(?:revised |corrected )?status(?: change)?(?: value)?$/i.test(noun)){
+  const obj=readNumbers(source);
+  return !!obj&&Object.keys(obj).length===1&&typeof obj.state==='string';
+ }
+ return false;
+}
+function explicitlyScoped(parts,task){
+ const {body,verb}=parts;
+ // Complete local destinations only. Text after a destination must
+ // never qualify it as somebody else's copy, app or future document.
+ const doc='(?:(?:the|this|my|our|its) )?(?:(?:private|selected|current) )?(?:file|note|document|page|record|heading|title|header|footer|paragraph|section|column|row|schedule|sheet|label|end|start|top|bottom|beginning|list|button|code|text)';
+ const destination=new RegExp(' (?:in|into|at|to|on) '+doc+'$','i');
+ if(/^(?:write|add|insert|append|prepend|put|include)$/.test(verb)){
+  if(destination.test(body))return true;
+  return /^(?:a |an |the )?(?:(?:new|short|welcome) )?(?:note|greeting|heading|paragraph|sentence|line|title|file|section|form|script)$/i.test(body);
+ }
+ if(/^(?:translate|convert)$/.test(verb))return /^(?:(?:the )?text in )?(?:this|the|my|that) (?:private )?file (?:into [a-z]+|to plain text)$/i.test(body);
+ if(documentObject.test(body)||body===task.path)return true;
+ if(/^(?:rewrite|edit|revise|update|expand|improve|write)$/.test(verb)&&
+    /^(?:(?:this|the) )?(?:help page|document|file|note|introduction|paragraph|section|page|description|text) to (?:explain|describe|clarify|summarize|cover) [\p{L}\p{N}_ -]+$/iu.test(body))return true;
+ if(/^(?:the |this )?(?:file|text|wording|document) to (?:include|update|fix|correct|add) [\p{L}\p{N}_ -]+$/iu.test(body))return true;
+ if(/^(?:implement|fix|update|edit|set|change|replace|make)$/.test(verb)&&/^(?:a |the )?(?:revised |corrected )?status(?: change)?(?: value)?(?: to [a-z]+)?$/i.test(body))return true;
+ if(verb==='change'&&/^who can (?:view|read|access|edit|download|open) [a-z_0-9 -]+$/i.test(body))return true;
+ if(verb==='mark'&&!/\.json$/i.test(task.path)&&/^(?:(?:it|this|the file) )?as (?:ready|done|complete)$/i.test(body))return true;
+ const object=body.replace(/^(?:a|an|the|this|that|my|our|its) /i,'').replace(qualifiers,'');
+ const m=documentPart.exec(object);
+ if(!m)return false;
+ const tail=object.slice(m[0].length);
+ if(!tail)return true;
+ if(/^(?: in| on| at) /i.test(tail)&&(destination.test(tail)||tail===' in '+task.path))return true;
+ return /^ (?:clearer|shorter|longer|consistent|readable|simpler|more readable|less verbose|bold|larger|smaller|please|now)$/i.test(tail);
+}
+// The initial permission test distinguishes an edit request from a
+// question. This second check decides whether it has a verifiable scope.
+// Use the same decision for draft, final save and every historical score.
+export function fileRequirement(task,source){
+ const order=originalOrder(task.title),parts=editParts(order);
+ const named=requestedSetting(task,source);
+ if(named){
+  if(named.unlocated&&/\.json$/i.test(task.path))return missingTime();
+  // Do not make a request for a mockup part of the text to store.
+  // A quoted string is checked exactly, including any words like "for".
+  if(typeof named.value==='string'&&literalOrder(order,named)===order&&
+      /\b(?:for|as|only|using|with|without|instead|except|by|via|pending|later|eventually)\b/i.test(named.value))
+    return unclearTarget();
+  return named;
+ }
+ // Numeric tasks already have a separate, typed review plan with its own
+ // bounds, required roles and approval rules. Do not replace that plan.
+ const goals=exactGoals(task.path,task.title,source);
+ if(!parts||goals.length||numericPlan(task,source,goals))return null;
+ const target=settingInstruction(task.path,source,order);
+ if(target){
+  if(target.ambiguous)return unclearTarget();
+  // The named key may be delegated, but must stay the only changed key.
+  if(!target.tail||/^(?:clearer|shorter|longer|more readable|less verbose|please|in (?:this|the) (?:file|document|record))$/i.test(target.tail))return null;
+  return unclearTarget();
+ }
+ const line=lineInstruction(task,source,parts);
+ if(line)return line;
+ // A single string state in a status record is the status itself.
+ // This alias cannot pick a field in a record containing other data.
+ if(/\.json$/i.test(task.path)){
+  const status=/^(?:a |the )?status(?: change)? to (.+)$/i.exec(parts.body);
+  if(status){
+   const obj=readNumbers(source),value=literalText(status[1]);
+   if(obj&&Object.keys(obj).length===1&&typeof obj.state==='string'&&value)
+    return {kind:'status',field:null,value};
+   return unclearTarget();
+  }
+ }
+ if(!structuredDestination(task,parts,source)||!explicitlyScoped(parts,task))return unclearTarget();
+ return null;
+}
+
+// The user may delegate the value, but still name just one setting.
+// Derive it from the original assignment and file, not a team's draft.
+export function choiceField(t,original,goals){
+  if(goals.length)return null;
+  const time=clockInstruction(t,original,originalOrder(t.title));
+  if(time?.kind==='hour')return time.field;
+  const event=eventField(t,original);
+  if(event?.field)return event.field;
+  const named=settingTarget(t.path,original,originalOrder(t.title));
+  if(named)return named;
+  const target=reviewTarget(t.path,original,goals,t.title);
+  if(!target||target.handoff)return null;
+  const field=target.field;
+  return delegatedNumber(t.path,t.title,field)||delayChoice(t.path,t.title,field)||
+    boundedChoice(t.path,t.title,field)?field:null;
 }
 
 // A user can delegate a choice within a range. Treat its bounds as a
@@ -256,7 +641,7 @@ function delayChoice(path,title,field){
   for(const part of fieldSentences(text)){
     if(/^(?:keep the file format unchanged|preserve the file format|keep everything else intact|return only JSON|no calculation is required|the request has no required calculation)$/i.test(part))continue;
     if(sample&&/^(?:fix duplicate submissions in the fictional registration\.json|keep intentional entries 2 seconds apart|the draft date in the description is for reference only)$/i.test(part))continue;
-    const pick=/^(?:please )?(?:choose|pick|select) (?:a |one |any )?(?:(?:safe|suitable|reasonable|appropriate) )?delay(?: in the file)?(?: (?:anywhere )?(from|between) (0|[1-9]\d{0,15}) (to|and) (0|[1-9]\d{0,15}) (?:ms|milliseconds))?$/i.exec(part);
+    const pick=/^(?:please )?(?:choose|pick|select) (?:a |one |any )?(?:(?:safe|suitable|reasonable|appropriate|good) )?delay(?: in the file| that works)?(?: (?:anywhere )?(from|between) (0|[1-9]\d{0,15}) (to|and) (0|[1-9]\d{0,15}) (?:ms|milliseconds))?(?:, please)?$/i.exec(part);
     if(!pick||order)return null;
     order={};
     if(pick[1]){
@@ -281,20 +666,145 @@ export function meetsChoice(rule,content){
   return withinChoice(rule.choice,obj[rule.target.field]);
 }
 
-export const reviseBeforeSaving='Flux cannot confirm permission to change this file. Revise the task before saving.';
+export const reviseBeforeSaving='Review only. Nothing will be saved. Revise the task if you want a change.';
 
-// Keep a task restriction separate from a draft mismatch. A checkbox
-// accepting a different draft can never grant a new task permission.
+// Reading an assignment and approving a particular draft are separate
+// decisions. Only the original task may authorize a change. This applies
+// equally to plain text, new files and complete structured documents.
+const editVerbs=new Set([
+  'add','adjust','alter','amend','append','apply','build','change','clean up','complete',
+  'convert','correct','create','delete','develop','edit','expand','fix','format','implement',
+  'improve','include','insert','make','mark','move','prepend','produce','put','reduce',
+  'refactor','remove','rename','repair','replace','revise','rewrite','save','set','shorten',
+  'simplify','sort','tidy','translate','update','write'
+]);
+const withdrawn=/\b(?:wait|pause|hold|stop|defer|postpone|later|scrap|changed my mind|on second thought|take (?:it|that|this) back|(?:forget|scratch|undo|leave) (?:that|it|this|the file)|as is|as it is|unchanged|untouched|keep (?:it|the file) (?:intact|the same)|just kidding)\b/i;
+const conditional=/\b(?:until|unless|then|pending|before|once|after|approval|approve|confirmation|confirm|subject to|in theory|hypothetical|just show|first show|show me|ask me)\b/i;
+const advice=/\b(?:suggestions?|recommendations?|explanation|advice|dry run|preview|example|sample only|in chat|draft only|for (?:my )?(?:review|feedback|consideration)|(?:read|review|inspect|explain|suggest|analysis|advice|feedback|summary|check)[ -]only|only (?:read|review|inspect|explain|suggest|draft|show|describe|analyze|check))\b/i;
+// The object of "add", "put", "include" or "write" can be an answer.
+// A request for a reply never becomes permission to replace the selected
+// file. Apply this to the original title, including when reopening saves.
+function replyRequest(order){
+  const phrase=order.toLowerCase().replace(/[ \t]+/g,' ');
+  // Ignore just the named object of an explicit file edit. A second
+  // direction about where to put the text still has to be honored.
+  const rest=phrase.replace(/^(?:(?:please|kindly) )?(?:change|update|set|replace|rewrite|edit) (?:the|this) (?:message(?= (?:to|with|in (?:this|the) file)\b)|(?:chat|reply|response|answer) (?:label|heading|header|field|button|title|column)(?= in (?:this|the) file\b))/,'');
+  if(/\b(?:answers?|replies|reply|responses?|chats?|conversations?|summar(?:y|ies)|explanations?|messages?)\b/.test(rest))return true;
+  if(/\b(?:here|tell me|you (?:say|send|tell|give|show|write|respond)|to me|for me to|when responding|respond(?:ing)? with)\b/.test(phrase))return true;
+  if(/^(?:(?:please|kindly) )?(?:write (?:down|out)|make (?:a )?note of|take (?:a )?note of)\b/.test(phrase))return true;
+  if(/\b(?:what you|on (?:the )?screen|in (?:our|this) discussion|when (?:replying|answering)|(?:in|as|to|for) (?:a |an |the |my |our |your )?(?:next |final |short )?(?:post|turn|comment|line|output|follow[ -]?up|analysis|recap|discussion))\b/.test(rest))return true;
+  // A translation or unit conversion can be delivered as a reply.
+  // Require a file destination to replace a document with a translation.
+  if(/^(?:(?:please|kindly) )?(?:translate|convert)\b/.test(phrase)&&
+     !/\b(?:this|the|my|that) (?:private )?file\b/.test(phrase))return true;
+  // "Put" and "include" can describe what to return. Require a place in
+  // the document for that kind of instruction. An explicit destination
+  // cannot override a reply-only instruction checked above.
+  const command=/^(?:(?:please|kindly) )?(put|include|add|write|make|create|produce|insert|append|prepend) (.+)$/.exec(phrase);
+  if(!command)return false;
+  const [,verb,body]=command;
+  const location=/\b(?:into|in|to|at) (?:(?:the|this|that|my|our) )?(?:private )?(?:file|document|page|section|footer|heading|header|paragraph|title|label|button|column|row|list|sheet|code|note|record|calendar|schedule|config(?:uration)?|settings|end|top|bottom|beginning|start)\b/;
+  const placed=location.test(body);
+  if(placed)return false;
+  if(verb==='put'||verb==='include')return true;
+  // In the absence of a file destination, generating a description of
+  // existing content is a request for text, not a replacement document.
+  if(/\b(?:me|myself|you|your|below|above|back|screen|plain (?:text|english)|recap|status update|telling|explaining|describing|containing|showing|listing|quoting|restating|mentioning|reflecting|e-?mail|analysis|discussion|overview)\b/.test(body))return true;
+  if(/^(?:write|produce)$/.test(verb)&&/^(?:the |this |its |current |original |existing |exact |actual |saved |how |what |why |where |when )/.test(body))return true;
+  return false;
+}
+// The verb and its immediate object must describe a document or a
+// recognizable part of it. Later mentions of a file are not edit targets.
+const documentPart=/^(?:status(?: change)?|help page|file|document|page|record|note|paragraph|heading|header|footer|title|section|introduction|opening|conclusion|ending|wording|spelling|typo|typos|punctuation|grammar|formatting|format|message|text|copy|sentence|line|word|name|label|field|setting|settings|value|button|color|colour|description|list|table|row|column|code|script|function|test|form|style|layout|design|link|greeting|details|contents|content|time|date|day|venue|location|hours|duration|delay|schedule|calendar|price|total|count|amount|size|config|configuration|number|address|body|summary|subject|instructions|example|event)\b/i;
+const qualifiers=/^(?:(?:private|existing|current|first|second|last|next|new|revised|main|short|welcome|incorrect|event|start|end|button|chat|reply|answer|response|status(?= label)|total|project|sample|email|contact|registration|display) ){0,4}/i;
+function directEdit(order,path,source){
+  const parts=editParts(order);
+  if(!parts)return false;
+  const {verb,body}=parts;
+  // The selected text note can be marked ready directly. A structured
+  // file still needs a named target for this short form.
+  if(verb==='mark'&&!/\.json$/i.test(path)&&/^(?:(?:it|this|the file) )?as (?:ready|done|complete)$/i.test(body))return true;
+  if(/^(?:me|us|you|him|her|them|someone|sure|log|history|of|on|about)\b/i.test(body))return false;
+  if(/^(?:make|write|create|produce)$/i.test(verb)&&
+     /\b(?:summar\w+|report|note of|overview|assessment|analysis|review|comparison|critique|plan|outline|proposal|list of|response|reply|diagnosis|draft|demo|ideas?)\b/i.test(body))return false;
+  if(verb==='add'&&(/^(?:up|together|these|those|both|all|two|the (?:two|first|second|numbers|values|amounts|prices))\b/i.test(body)||
+     /\b(?:together|plus|and tell|and show)\b/i.test(body)))return false;
+  if(settingTarget(path,source,order))return true;
+  // A request to change access still goes through the separate
+  // consequential-change review. It cannot save automatically.
+  if(verb==='change'&&/^who can (?:view|read|access|edit|download|open) [a-z_0-9 -]+$/i.test(body))return true;
+  // Do not guess between timers in a structured file.
+  if(/\.json$/i.test(path)&&/^(?:(?:the|this) )?delay(?: |$)/i.test(body)&&!delayKey(source))return false;
+  const object=body.replace(/^(?:a|an|the|this|that|my|our|its) /i,'');
+  if(path&&object.startsWith(path)&&(object.length===path.length||object[path.length]===' '))return true;
+  // Put and include require an actual destination. For add, a source
+  // such as "in the file" does not turn a calculation into an edit.
+  if(/^(?:put|include|write|insert|append|prepend|add)$/.test(verb)){
+    const place=/\b(?:into|in|to|at) (?:(?:the|this|that|my|our) )?(?:private )?(?:file|document|page|section|footer|heading|header|paragraph|title|label|button|column|row|list|sheet|code|note|record|calendar|schedule|config(?:uration)?|settings|end|top|bottom|beginning|start)\b/i;
+    if(verb!=='add'&&place.test(body))return true;
+    if(verb==='add'&&/\b(?:to|into|at) /i.test(body)&&place.test(body))return true;
+    if(verb==='put'||verb==='include')return false;
+  }
+  // Require the whole noun phrase, so "my understanding of the file"
+  // cannot match "file". Limit what can follow a recognized object.
+  const match=documentPart.exec(object.replace(qualifiers,''));
+  if(!match)return false;
+  const rest=match.input.slice(match[0].length);
+  if(/^contents?$/i.test(match[0])&&/^ of (?:this|the) (?:file|document|note)$/i.test(rest))return true;
+  if(verb==='make')return /^ (?:clearer|shorter|longer|consistent|readable|simpler|more readable|less verbose|bold|larger|smaller)$/i.test(rest);
+  return !rest||/^ (?:to|with|in|from|into|by|at|on|for|as|using|named|called|above|below|please)\b/i.test(rest);
+}
+function literalOrder(order,named){
+ // Quotes may protect the literal value of a checked setting only.
+ // Pauses outside it, including after a closing quote, are still binding.
+ return named&&!named.unclear&&typeof named.value==='string'?
+  order.replace(/(?:^| )(?:"(?:[^"\\]|\\.)*"|'[^']*'|“[^”]*”)$/u,m=>literalText(m.trim())===named.value?' value':m):order;
+}
+function wholeFileEdit(task,source,goals){
+ const {path,title}=task;
+ // Never turn a hidden separator or a quoted or normalized order into permission.
+ const words=title.trim().replace(/^\[AI-typed: (?:Codex|Claude)\]\s+/,'');
+ if(!words||words!==words.normalize('NFKC')||/[\p{Cf}\u034f\ufe00-\ufe0f*\x60~]/u.test(words))return false;
+ if(replyRequest(words))return false;
+ const named=requestedSetting(task,source);
+ if(named?.unclear||(named&&goals.length))return false;
+ const target=settingInstruction(path,source,originalOrder(title));
+ // Explicit numeric settings already have an integer parser. Do not
+ // fall back to an unrestricted edit if the value could not be parsed.
+ if(target&&!named&&/^(?:to|from|into|with|as)\b|^=/i.test(target.tail)&&
+    (goals.length!==1||goals[0].field!==target.field))return false;
+ if(goals.length){
+   if(goals.some(g=>g.field==='delay')&&delayKey(source)!=='delay')return false;
+   return goals.length===1&&clearFieldOrder(path,words,goals[0],source);
+ }
+ // An unknown unit or a malformed number is not an unrestricted file edit.
+ if(/\.json$/i.test(path)&&/\b(?:delay|doubleClickMs)\b/i.test(words)&&/\p{N}/u.test(words))return false;
+ const order=literalOrder(originalOrder(title),named);
+ // The source value in "from Pending to ..." is data only if the
+ // named field actually has that value. Keep every other pause in force.
+ const conditions=named&&target&&/^from pending to /i.test(target.tail)?order.replace(/ from pending to /i,' from value to '):order;
+ if(withheld(order)||withdrawn.test(order)||conditional.test(conditions)||advice.test(order)||
+    /[\r\n\u2028\u2029;]|[.!](?:\s|$)/u.test(order))return false;
+ // Choosing a value for a named delay also works when the file has labels.
+ // A generic "choose" cannot authorize rewriting arbitrary text.
+ if(/^(?:please )?(?:choose|select|pick|decide on) /i.test(order)){
+   const target=reviewTarget(path,source,goals,words);
+   return !!target&&!target.handoff&&delegatedNumber(path,words,target.field);
+ }
+ // An exact old date in "from Thursday to Friday" is part of a
+ // checked substitution, not a condition on when to perform the work.
+ const exactLine=lineInstruction(task,source,editParts(order));
+ const scope=exactLine?.kind==='line'?order.replace(/ from .+? to /i,' to ').replace(/ (to|with) (?:today|tonight|tomorrow)$/i,' $1 value'):order;
+ if(!immediateDocument(scope,path,named))return false;
+ // The time parser consumes the complete sentence, including its target.
+ if(named?.kind==='clock'||named?.kind==='hour')return true;
+ return directEdit(order,path,source);
+}
+
 export function revisionNeeded(t,source,goals,plan){
-  if(plan?.needsRevision)return true;
-  if(plan)return false;
-  if(typeof t.title!=='string')return true;
-  const clean=t.title.normalize('NFKC').replace(/[\p{Cf}\u034f\ufe00-\ufe0f*~\x60]/gu,'');
-  if(goals.length&&(!clearFieldOrder(t.path,t.title,goals[0])||goals.length!==1))return true;
-  // Text and larger files can follow a whole-file comparison. Explicit
-  // requests to make no edits still take precedence over that comparison.
-  return /\b(?:review|read|inspect|explain|suggest|advice|analysis|feedback|summary|draft)[ -]only\b|\bonly (?:review|read|explain|inspect|suggest)\b|\b(?:unchanged|untouched|as it is|as is|leave it alone|scrap that|cancel that|wait for (?:my |an? )?approval|changed my mind|no (?:file )?(?:edits?|changes?|writes?|saves?))\b/i.test(clean)||
-    /\b(?:do not|don['’]?t|must not|never|cannot|can['’]?t) (?:make (?:any )?(?:edits?|changes?)|save|change|update|alter|write|replace|edit|apply|modify|touch|set)\b/i.test(clean);
+  if(!t||typeof t.title!=='string')return true;
+  if(plan)return !!plan.needsRevision;
+  return !wholeFileEdit(t,source,goals);
 }
 
 // Stored with the task revision before selecting a team. No reply or

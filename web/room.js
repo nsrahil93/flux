@@ -1,7 +1,7 @@
 
 'use strict';
 import {intelligence,paceLabel,resumeControls,localCheckText} from './pace.js';
-import {createWorkbench,previewIssueTitle,changeText,teamText,undoQuestion,exactCheckText,revisionCheckText,originLabel,comparisonText,needsReview,reviewLabel,differenceView} from './workbench.js';
+import {createWorkbench,previewIssueTitle,changeText,teamText,undoQuestion,exactCheckText,revisionCheckText,originLabel,comparisonText,needsReview,reviewLabel,reviewRationale,differenceView} from './workbench.js';
 import {installGuide} from './guide.js';
 import {audience} from './audience.js';
 import {isRecoveredReply,recoverySummary,canShowUndo,stoppedProgress} from './recovery.js';
@@ -128,9 +128,9 @@ function paintPolicies(){
 function reviewDetails(p){
  const r=p.review;
  if(!r?.label||!r.complexity||!r.risk)return '';
- const items=[r.task&&title(r.task),reviewLabel(r),title(r.risk)+' risk'].filter(Boolean);
+ const items=[r.task&&title(r.task),reviewLabel(r,null,false,p.assignment),title(r.risk)+' risk'].filter(Boolean);
  return '<div class="review-details"><strong>'+items.map(esc).join(' · ')+'</strong>'+
-  '<p>'+esc(r.reason)+'</p><small>'+[title(r.complexity)+' task',p.draftOnly?'You decide before saving':autonomyLabels[p.autonomy],internetLabels[p.internet]].filter(Boolean).map(esc).join(' · ')+'</small></div>';
+  '<p>'+esc(reviewRationale(r,p.assignment))+'</p><small>'+[title(r.complexity)+' task',p.assignment?.needsRevision?'Chat only':p.draftOnly?'You decide before saving':autonomyLabels[p.autonomy],internetLabels[p.internet]].filter(Boolean).map(esc).join(' · ')+'</small></div>';
 }
 function countTurns(turns) {
  const local=turns.filter(t=>t.provider==='local').length;
@@ -141,7 +141,7 @@ function recipient(t){
 }
 function fileEffect(p){
  if(!p.assignment)return '';
- if(p.assignment.needsRevision)return '<p class="team-effect">Review only. The team can return a draft. Revise the task in Work before saving a file.</p>';
+ if(p.assignment.needsRevision)return '<p class="team-effect">Review only. Nothing will be saved. The team will answer in chat.</p>';
  const pending=p.review?.requiresHuman||p.assignment.reviewRequired||p.autonomy==='supervised';
  const what=p.review?.accessChange?'This may change who can view or edit data. Review the permissions before saving.':pending?'You review the edit before Flux can save a private copy.':
    p.autonomy==='custom'?'Only a builder with task permission can save a checked private copy.':
@@ -618,8 +618,8 @@ async function outcome(thread,stay=false){
       staleStop?'Flux stopped before saving this reply. ':'';
     detail=reason+'Open Work, review the current file and choose Save revision.';
     link='<a href="#work">Review in Work →</a>';
-   }else if(row.savedReviewIssue||receipt?.comparison?.numberUnverified){
-    heading='Check the saved number';
+   }else if(row.savedReviewIssue||receipt?.comparison?.numberUnverified||receipt?.comparison?.filePermissionIssue){
+    heading=row.filePermissionIssue||receipt?.comparison?.filePermissionIssue?'Check the saved file':'Check the saved number';
     detail=esc(row.comparison?.label||receipt?.comparison?.label||'The original calculation needs review.')+
       (receipt?.undoState==='available'?' The saved copy is still here. Open Work for a new review or check the receipt for Undo.':
        ' Open Work to review this file. Undo is unavailable for this copy.');
@@ -662,7 +662,8 @@ async function outcome(thread,stay=false){
     if(row.status==='draft'&&row.comparison&&!row.comparison.matches){
       heading=needsReview(row.comparison)?'Review needed':'The draft differs from the review';
     }
-    detail=row.status==='checked'?'The saved copy could not be verified.':esc(row.note||'No verified save for this run.');
+    if(row.needsRevision&&!row.receipt&&row.status==='draft'&&!row.localDraftIssue)heading='Review only';
+    detail=row.needsRevision&&!row.receipt&&row.status==='draft'&&!row.localDraftIssue?'Nothing will be saved.':row.status==='checked'?'The saved copy could not be verified.':esc(row.note||'No verified save for this run.');
    }
   }catch{canResume=false;heading='Save unconfirmed';detail='Open Work to check the private file.'}
  }
@@ -1129,7 +1130,7 @@ function confirmPreview(p){
  const overview='<div class="team-budget">'+count+paused+'</div>';
  const destination=p.project?'<div class="team-file">Project · '+esc(projectCaption(p.project))+'</div>':'';
  $('plan').innerHTML=overview+destination+previewScope(p,view)+titleLine+request+full+earlierMessages(p)+recoveryPreview(p)+plannedRoles(p,view)+'<div class="team-judgment">'+
-    [label,reviewLabel(p.review),p.draftOnly?'Draft only':p.autonomy&&autonomyLabels[p.autonomy]].filter(Boolean).map(esc).join(' · ')+'</div>'+
+    [label,reviewLabel(p.review,null,false,p.assignment),p.assignment?.needsRevision?'Chat only':p.draftOnly?'Draft only':p.autonomy&&autonomyLabels[p.autonomy]].filter(Boolean).map(esc).join(' · ')+'</div>'+
     fileEffect(p)+'<div id="intelligence"></div>'+localVersion+why+memoryNote;
  const showSpeed=n=>{
    $('speed-note').textContent=n?'Fast speed on '+n+(n===1?' turn.':' turns.')+' ChatGPT Pro uses 2.5× Standard allowance (Dec 2026). Check credits in Codex → Settings → Usage & billing.':'';

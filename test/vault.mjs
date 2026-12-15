@@ -517,3 +517,223 @@ test('A preview pins the approval proof beside the file and requires both on Sav
  assert.equal(v.read(1,'sample.txt').content,'Two');assert(!JSON.stringify(receipt).includes(proof));
  assert.equal(v.savedProposals(1).get(p.id),null);
 });
+
+
+const exactSize=[{field:'size',value:697}];
+function verifyLimitedEdit(t,left,right,wanted){
+ const {v,add,edit,file}=fixture(t),name='before.json';
+ add(name,left);
+ const p=edit(name,right,{exactChecks:exactSize});
+ assert.equal(p.ok,wanted,right);
+ if(!wanted){
+  assert(p.checks.some(c=>!c.ok&&/other (?:fields|values|settings)/i.test(c.label)));
+  denied(()=>v.apply(1,p.id,exactSize,null,true));
+ }else{
+  const receipt=v.apply(1,p.id,exactSize);
+  assert(receipt.ok);
+  assert.equal(fs.readFileSync(file(name),'utf8'),right);
+  v.undo(1,receipt.id);
+ }
+ assert.equal(fs.readFileSync(file(name),'utf8'),left);
+}
+test('One numeric request leaves separate labels, settings and types alone',t=>{
+ const left='{"size":1,"label":"Ready","other":2}';
+ for(const fragment of ['"label":"Ready now","other":2','"label":"Ready","other":3','"label":"Ready","other":"2"',
+  '"label":"Ready"','"label":"Ready","other":2,"added":0','"label":"Ready","other":false'])
+  verifyLimitedEdit(t,left,'{"size":697,'+fragment+'}',false);
+});
+test('An unrelated nested value or array position cannot move with a requested field',t=>{
+ const left='{"size":0,"list":[null,{"size":7,"flag":true},[1,2]]}';
+ for(const fragment of ['null,{"size":697,"flag":true},[1,2]','null,{"size":7,"flag":true},[2,1]',
+  'null,{"size":7,"flag":true},[1,2,3]','null,{"size":7,"flag":false},[1,2]',
+  'null,{"size":7,"flag":true},{"0":1,"1":2}','null,{"size":7,"flag":true},null'])
+  verifyLimitedEdit(t,left,'{"size":697,"list":['+fragment+']}',false);
+});
+test('No rounding or repeated member can hide an unrelated change',t=>{
+ for(const [a,b] of [['9007199254740993','9007199254740992'],['1.0000000000000001','1'],['-0','0'],['1e1000','1e1001'],['7','"7"']])
+  verifyLimitedEdit(t,'{"size":0,"id":'+a+'}','{"size":697,"id":'+b+'}',false);
+ for(const key of ['id','\\u0069d'])
+  verifyLimitedEdit(t,'{"size":0,"id":3,"'+key+'":7}','{"size":697,"id":7}',false);
+});
+test('A changed escaped key and an ordinary special property stay distinct',t=>{
+ for(const key of ['__proto__','prototype','constructor','toString','hasOwnProperty','notes: \\"A\\"','length','\\u00e8'])
+  verifyLimitedEdit(t,'{"size":1,"'+key+'":{"n":9}}','{"size":697,"'+key+'":{"n":7}}',false);
+});
+test('An exact edit can preserve values across indentation, key order and escaped text',t=>{
+ const left='{"size":0,"label":"Ready","list":[1.5,true,{"size":1,"label":"Hello"}]}';
+ verifyLimitedEdit(t,left,'{\n  "list": [1.5,true,{"label":"H\\u0065llo","size":1}],\n  "label":"Ready", "size":697\n}',true);
+ verifyLimitedEdit(t,'{"size":0,"id":9007199254740993}','{"size":697,"id":9007199254740993}',true);
+});
+test('A stale earlier approval cannot skip the other-field check at save time',t=>{
+ const {v,root,add,edit,file}=fixture(t);
+ const name='limits.json',before='{"size":5,"label":"Ready"}';
+ add(name,before);
+ const p=edit(name,'{"size":697,"label":"Ready later"}');
+ assert(p.ok);
+ const db=new DatabaseSync(path.join(root,'1','ledger.sqlite'));
+ try{
+  const data=JSON.parse(db.prepare('select payload from draft where id=?').get(p.id).payload);
+  // The previous build stored only the target check beside the preview.
+  data.numbers=exactSize;
+  data.checks.push({kind:'number',field:'size',value:697,label:'size must equal 697',ok:true});
+  db.prepare('update draft set payload=? where id=?').run(JSON.stringify(data),p.id);
+ }finally{db.close()}
+ denied(()=>v.apply(1,p.id,exactSize,null,true));
+ assert.equal(fs.readFileSync(file(name),'utf8'),before);
+});
+test('A requested field can be added without permission to add unrelated fields',t=>{
+ verifyLimitedEdit(t,'{"label":"Ready"}','{"size":697,"label":"Ready"}',true);
+ verifyLimitedEdit(t,'{"label":"Ready"}','{"size":697,"label":"Ready","note":null}',false);
+});
+
+test('A read-only multi-part preview is never a reusable save approval',t=>{
+ const {add,v,edit,file}=fixture(t);
+ const name='record.json',left='{"size":1,"label":"Ready"}';
+ add(name,left);
+ const p=edit(name,'{"size":697,"label":"Ready now"}',{exactChecks:exactSize,readOnly:true});
+ assert(p.ok);
+ assert(v.previewStatus(1,p.id,p.path,p.before,p.content).expires);
+ denied(()=>v.apply(1,p.id,exactSize,null,true));
+ assert.equal(fs.readFileSync(file(name),'utf8'),left);
+});
+
+test('A text field stays a text field and protects the other settings at both checks',t=>{
+ const {v,add,edit,file}=fixture(t),path='label.json',left='{"label":"Before","place":6,"x":[2,3]}';
+ add(path,left);
+ for(const text of ['{"label":"Open","place":7,"x":[2,3]}','{"label":"Open","place":6,"x":[2]}',
+  '{"label":5,"place":6,"x":[2,3]}','{"label":"Open","place":6,"x":[2,3],"extra":true}']){
+  const p=edit(path,text,{choice:'label'});assert(!p.ok,text);
+  denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,'label'));
+  assert.equal(fs.readFileSync(file(path),'utf8'),left);
+ }
+ const proposed='{"x":[2,3],"place":6,"label":"After"}';
+ const p=edit(path,proposed,{choice:'label'});assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,'place'));
+ const done=v.apply(1,p.id,[],null,false,'you',null,null,'label');assert(done.ok);
+ assert.equal(fs.readFileSync(file(path),'utf8'),proposed);
+});
+test('Changing one flag cannot exchange the types of other settings',t=>{
+ const {add,edit}=fixture(t),path='options.json';
+ add(path,'{"visible":false,"label":"Ready"}');
+ assert(edit(path,'{"visible":true,"label":"Ready"}',{choice:'visible'}).ok);
+ for(const bad of ['{"visible":1,"label":"Ready"}','{"visible":true,"label":1}','{"visible":true}'])
+  assert(!edit(path,bad,{choice:'visible'}).ok);
+});
+
+test('A preview compares the requested value against the correct property',t=>{
+ const {add,edit}=fixture(t),path='word.json';add(path,'{"label":"Old","other":"Open"}');
+ const request={choice:'label',requiredValue:{field:'label',value:'Open'}};
+ const wrong=edit(path,'{"label":"Closed","other":"Open"}',request);
+ assert(!wrong.ok);assert(wrong.checks.some(x=>!x.ok&&/requested value/i.test(x.label)));
+ assert(edit(path,'{"label":"Open","other":"Open"}',request).ok);
+});
+test('An older preview with no value check cannot apply conflicting text',t=>{
+ const {v,add,file,edit}=fixture(t),path='word.json',old='{"label":"Old"}';add(path,old);
+ const preview=edit(path,'{"label":"Closed"}',{choice:'label'});assert(preview.ok);
+ denied(()=>v.apply(1,preview.id,[],null,true,'you',null,null,'label',false,{field:'label',value:'Open'}));
+ assert.equal(fs.readFileSync(file(path),'utf8'),old);
+});
+test('An earlier checked preview cannot lose or replace the requested value at save',t=>{
+ const {v,add,file,edit}=fixture(t),path='word.json',old='{"label":"Old"}';add(path,old);
+ const requiredValue={field:'label',value:'Open'};
+ const p=edit(path,'{"label":"Open"}',{choice:'label',requiredValue});assert(p.ok);
+ for(const next of [null,{field:'label',value:'open'},{field:'other',value:'Open'}])
+  denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,'label',false,next));
+ assert.equal(fs.readFileSync(file(path),'utf8'),old);
+ assert(v.apply(1,p.id,[],null,false,'you',null,null,'label',false,requiredValue).ok);
+});
+test('A boolean comparison requires a boolean even on an explicitly edited preview',t=>{
+ const {add,edit}=fixture(t),path='flag.json';add(path,'{"enabled":false,"label":"Ready"}');
+ const grant={choice:'enabled',requiredValue:{field:'enabled',value:true},personal:true,comparison:{edited:true,matches:false}};
+ for(const content of ['{"enabled":"true","label":"Ready"}','{"enabled":false,"label":"New"}','{"enabled":true,"enabled":true,"label":"Ready"}'])
+  assert(!edit(path,content,grant).ok);
+ assert(edit(path,'{"enabled":true,"label":"Ready"}',grant).ok);
+});
+
+import {requestedSetting as clockRequest} from '../server/reviewCheck.js';
+const beforeClock='Event at 3 pm. Entry free.\n',afterClock='Event at 4 pm. Entry free.\n';
+const dueClock=clockRequest({title:'Change the event time to 4 pm.',path:'hours.md'},beforeClock);
+test('A precise clock edit is tied to the original text and replacement',t=>{
+ assert.equal(dueClock?.kind,'clock');
+ const {add,edit}=fixture(t);add('hours.md',beforeClock);
+ assert(edit('hours.md',afterClock,{requiredValue:dueClock}).ok);
+ for(const next of ['Event at 4 am. Entry free.\n','Event at 4 pm. Fees apply.\n','Event at 3 pm. Entry free.\n4 pm','Event at 4 pm. Entry free.']){
+  const draft=edit('hours.md',next,{requiredValue:dueClock});
+  assert(!draft.ok);assert(draft.checks.some(x=>!x.ok&&/time/i.test(x.label)));
+ }
+});
+test('An old preview of the wrong time fails a new check under the write lock',t=>{
+ const {v,add,file,edit}=fixture(t);add('hours.md',beforeClock);
+ const p=edit('hours.md','Event at 2 pm. Entry free.\n');assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,null,false,dueClock));
+ assert.equal(fs.readFileSync(file('hours.md'),'utf8'),beforeClock);
+});
+test('A changed clock requirement cannot be removed after preview',t=>{
+ const {v,add,file,edit}=fixture(t);add('hours.md',beforeClock);
+ const p=edit('hours.md',afterClock,{requiredValue:dueClock});assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you'));
+ assert.equal(fs.readFileSync(file('hours.md'),'utf8'),beforeClock);
+ assert(v.apply(1,p.id,[],null,false,'you',null,null,null,false,dueClock).ok);
+});
+
+test('The exact written hour remains binding under the final save lock',t=>{
+ const {v,add,file,edit}=fixture(t),path='event.md';
+ const original='Event time is nine.\n',required=clockRequest({title:'Change the time to ten.',path},original);
+ add(path,original);const p=edit(path,'Event time is eleven.\n');assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,null,false,required));
+ assert.equal(fs.readFileSync(file(path),'utf8'),original);
+});
+test('A changed named line is rejected when a stale preview carries another value',async t=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {v,add,file,edit}=fixture(t),path='event.md',original='Date: Thursday.\n';
+ const required=(policy.fileRequirement??clockRequest)({title:'Set the date to Friday.',path},original);
+ add(path,original);const p=edit(path,'Date: Sunday.\n');assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,null,false,required));
+ assert.equal(fs.readFileSync(file(path),'utf8'),original);
+});
+test('A preview cannot drop the requested numeric hour from a later save',async t=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {v,add,file,edit}=fixture(t),path='event.json',original='{"start":9,"end":18}';
+ const required=(policy.fileRequirement??clockRequest)({title:'Set the start time to ten.',path},original);
+ add(path,original);const p=edit(path,'{"start":10,"end":18}',{requiredValue:required,choice:'start'});assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,'start'));
+ assert.equal(fs.readFileSync(file(path),'utf8'),original);
+ assert(v.apply(1,p.id,[],null,false,'you',null,null,'start',false,required).ok);
+});
+
+test('A saved preview cannot drop the operation that protects other lines',async t=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {v,add,file,edit}=fixture(t),path='event.md',original='Title: Old.\nVenue: Green.\n';
+ const required=policy.fileRequirement({title:'Edit the title.',path},original);
+ assert(required);add(path,original);
+ const p=edit(path,'Title: New.\nVenue: Green.\n',{requiredValue:required});
+ assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,null));
+ assert.equal(fs.readFileSync(file(path),'utf8'),original);
+ assert(v.apply(1,p.id,[],null,false,'you',null,null,null,false,required).ok);
+});
+test('A preview predating append restrictions cannot erase the original text',async t=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {v,add,file,edit}=fixture(t),path='event.md',original='One.\nTwo.\n';
+ const required=policy.fileRequirement({title:'Append "Welcome" to this file.',path},original);
+ add(path,original);const p=edit(path,'Welcome\n');assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,null,false,required));
+ assert.equal(fs.readFileSync(file(path),'utf8'),original);
+});
+test('A change to another part cannot pass when the original no longer matches',async t=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {v,add,file,edit}=fixture(t),path='event.md',original='Title: One.\nLocation: Garden.\n';
+ const changed=original.replace('Garden','Park');
+ const required=policy.fileRequirement({title:'Edit the title.',path},original);
+ add(path,changed);
+ const p=edit(path,changed.replace('One','Two'),{requiredValue:required});
+ assert(!p.ok);assert.equal(fs.readFileSync(file(path),'utf8'),changed);
+});
+test('An old unrestricted preview cannot be reused to change existing settings while adding one',async t=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {v,add,file,edit}=fixture(t),path='event.json',original='{"active":true,"label":"Now"}';
+ const required=policy.fileRequirement({title:'Add a venue to this file.',path},original);
+ add(path,original);const p=edit(path,'{"active":false,"label":"Now","venue":"Park"}');assert(p.ok);
+ denied(()=>v.apply(1,p.id,[],null,true,'you',null,null,null,false,required));
+ assert.equal(fs.readFileSync(file(path),'utf8'),original);
+});

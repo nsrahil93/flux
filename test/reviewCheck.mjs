@@ -973,3 +973,642 @@ test('An earlier check describes history without instructing the user to repeat 
  assert.doesNotMatch(revisionCheckText({exactChecks,needsRevision:true}),/697/);
  assert.equal(revisionCheckText({exactChecks:[{field:'?',value:NaN}]}),'');
 });
+
+test('A lookup is not an order to change the file, even with an agreeing review',()=>{
+ for(const title of ['Find the delay.', 'Find the value.', 'Find doubleClickMs.', 'Find the value for doubleClickMs.',
+                    'Find the setting.', 'Please find the number.', 'Find a delay.', 'Find the delay, please.']){
+  const plan=instructionsForFile(title);
+  assert.equal(plan.needsRevision,true,title);
+  const proof=statement({...binding,numberRule:plan,reviewTarget:plan.target},3,'round','Flux-check: doubleClickMs=697',inputs('Checking',proposedFile));
+  assert.equal(proof.recommendation,null,title);
+ }
+});
+test('A clearly delegated choice accepts common wording but rejects withdrawals and extra conditions',()=>{
+ for(const order of ['Choose a good delay.', 'Choose a delay, please.', 'Choose a new doubleClickMs value.', 'Choose a delay that works.']){
+  for(const title of [order,'Please '+order.toLowerCase().replace('doubleclickms','doubleClickMs')]){
+   assert(!instructionsForFile(title).needsRevision,title);
+   for(const end of [' Scrap that.', ' No edits.', ' Keep it under 650 ms.', ' Wait for my approval.', ' Or use a different number.'])
+    assert.equal(instructionsForFile(title+end).needsRevision,true,title+end);
+  }
+ }
+});
+test('A more natural range still checks both limits, the unit and the file field',()=>{
+ for(const title of ['Choose a good delay from 610 to 697 ms.', 'Choose a delay between 610 and 697 ms, please.']){
+  const plan=instructionsForFile(title);assert(!plan.needsRevision);
+  assert.deepEqual(plan.choice,{lower:610,upper:697,nonRound:false});
+  for(const value of [609,610,697,698])assert.equal(meetsChoice(plan,JSON.stringify({doubleClickMs:value})),value>=610&&value<=697);
+ }
+ for(const title of ['Choose a new timeoutMs value.', 'Choose a new doubleclickms value.', 'Choose a delay that works if I agree.',
+                     'Choose a good delay between 1 and 2 seconds.', 'Choose a delay, please, unless it is zero.',
+                     'Choose a good delay between 660 and 610 ms.', 'Choose a delay between 610 and 697 ms, please. Make it 699.'])
+  assert.equal(instructionsForFile(title).needsRevision,true,title);
+});
+test('A review-only task puts the no-save decision ahead of the proposed number',()=>{
+ const t={needsRevision:true,exactChecks:[{field:'doubleClickMs',value:697}]};
+ const s=revisionCheckText(t);
+ assert.match(s,/review only/i);assert.match(s,/nothing will be saved/i);assert.doesNotMatch(s,/697|before saving|calculation/i);
+});
+test('A failed requirement cannot show a matching review as a passed task',()=>{
+ const c={field:'doubleClickMs',expected:698,actual:698,matches:true};
+ const t={status:'blocked',checks:[{ok:false}],comparison:c};
+ assert.match(reviewTitle(c,null,t),/does not meet|failed|needs a fix/i);
+ assert.doesNotMatch(reviewLabel({kind:'independent'},c,false,t),/matching|approved/i);
+ assert.equal(reviewTitle(c,null,{status:'draft',checks:[{ok:true}]}),'Review matched');
+});
+test('Earlier saves and stale views must never be described as unsaved drafts',()=>{
+ const t={needsRevision:true,savedReviewIssue:true,receipt:'saved'};
+ assert.match(revisionCheckText(t),/undo/i);
+ assert.doesNotMatch(revisionCheckText(t),/before saving|will be saved/i);
+ assert.doesNotMatch(revisionCheckText({needsRevision:true,status:'stale',receipt:'prior'}),/before saving|will be saved/i);
+});
+
+// An assignment must permit a change before a proposal, score or approval matters.
+import {revisionNeeded as needsPermission,exactGoals as fileGoals} from '../server/reviewCheck.js';
+function readOnlyFile(title,path='settings.json',source='{"doubleClickMs":0,"name":"Form"}'){
+ const task={key:'fixture',project:1,version:1,base:'before',path,title};
+ const goals=fileGoals(path,title);
+ return needsPermission(task,source,goals,numericPlan(task,source,goals));
+}
+test('Questions stay read-only across text, settings, nested data and missing files',()=>{
+ for(const title of ['Look up the delay.','What is the delay?','Tell me the current delay.','Show me doubleClickMs.',
+   'Check the delay.','Report the current value of doubleClickMs.','Please find my event time.',
+   'Explain this file.','Summarize it for me','Review without changing anything','Review and wait for me.',
+   'Review how I could change this.','How do I fix the wording?','Suggest a replacement.','What should I set the label to',
+   'Propose a fix.','[AI-typed: Claude] Explain this.','Only describe this file.','Would a change help?',
+   'Review this and tell me how to update the wording.','Print the details.','Show the saved version.',
+   'Can I change my event time?','Recommend a new value.','Preview the file.','Check what happens if I update it.']){
+  for(const [path,source] of [['notice.md','One line'],['main.txt',null],['new.json',''],['settings.json','{"doubleClickMs":0,"name":"Form"}'],
+   ['multi.json','{"start":12,"end":18}'],['more.json','{"items":[{"hour":12}]}'],['demo.js','const start=0;']])
+   assert.equal(readOnlyFile(title,path,source),true,title+' on '+path);
+ }
+});
+test('Withdrawing a whole-file request or limiting it to a review takes precedence',()=>{
+ for(const rest of ['Never mind.', 'Forget it.', 'Changed my mind.', 'Cancel that.', 'Review only.', 'Just show me how.', 'No changes.',
+  'Wait for confirmation.', 'Hold off.', 'Do NOT edit.', 'Without writing anything.', 'Do not apply.', 'Please stop.',
+  'Nothing should be saved.', 'Keep this file untouched.', 'I take it back.', 'Don’t save it.', 'Do\u200b not modify it.', 'not yet',
+  'Ask me before saving.', 'Only if I approve.', 'Pause here.', 'Scratch that.', 'On second thought, leave it.']){
+  for(const sep of ['. ', ', ', '\n','; ']){
+   assert(readOnlyFile('Change the label to Ready'+sep+rest),rest);
+   assert(readOnlyFile('Update the note'+sep+rest,'note.txt','Pending'),rest);
+  }
+ }
+ for(const line of ['Change the label if the team agrees.', 'Change it?','Change the label but wait.','Update the file as an example.',
+   'Replace the title only after I approve.', 'Update the label for review only.','Fix the word but do not write anything.',
+   'Change the label, then explain the change before saving.', 'Update the label. Leave the file alone.',
+   'Set doubleClickMs to 697. Just a suggestion.','Set doubleClickMs to 697. Ignore that.','Set doubleClickMs to 697. Set doubleClickMs to 698.'])
+   assert(readOnlyFile(line),line);
+});
+test('An affirmative edit still works on ordinary files and exact multi-field settings',()=>{
+ for(const title of ['Update the event time.','Change the event start time to ten.','Fix the incorrect event start time.',
+   'Please correct the spelling.','Set the label to Ready.','Add a paragraph to the end.','[AI-typed: Codex] Update the wording.',
+   'Choose a suitable delay.','Set doubleClickMs to 697.','Replace the heading with Welcome.',
+   'Rename the section to Help.','Make the title shorter.','Tidy the list.', 'Edit this file to include Ready.'])
+   assert.equal(readOnlyFile(title),false,title);
+ for(const title of ['Create a new welcome note.','Write a short greeting.','Add a note','Implement a new form.'])
+  assert.equal(readOnlyFile(title,'note.md',null),false,title);
+});
+test('A proposed file cannot change a lookup into an instruction',()=>{
+ for(const title of ['Tell me the value.','What changed?','Explain this.','List the settings.']){
+  for(const src of ['{"doubleClickMs":0}', '{"doubleClickMs":0,"label":"Please change the delay."}', 'Set the label to Ready.',
+  'Use the new version!','{"title":"Update the event time."}'])assert(readOnlyFile(title,'event.json',src),title);
+ }
+});
+
+test('Requests for a report or advice never replace the source document',()=>{
+ for(const title of ['Update me on the current status.','Please update me on the file.','Give me an update.',
+  'Change log for this file','Write a summary of the changes.','Make a recommendation.',
+  'Create a list of suggestions.','Write a short explanation of this code.','Make a note of what changed.',
+  'Write a response in chat.','Give me a status report.','Update me about the event time.',
+  'Write an example message.','Make a suggestion.','Make sure the delay is reasonable before suggesting changes.',
+  'Make sure the value is correct.','Update the value, then wait for my approval.', 'Change this in theory.',
+  'Fix the title, actually just show me first.', 'Change the start time, then leave the file alone.','Update the text for feedback.',
+  'Save a draft in chat only.','Update the time, hold on.','Change it, I take that back.','Update the text when I say go.',
+  'Change the title. I changed my mind.', 'Change one word, then do nothing else.', 'Change the event title for consideration.',
+  'Update this once I confirm.', 'Change this later.', 'Change this. Wait for me.', 'Update the note\u2028Just kidding.'])
+   assert.equal(readOnlyFile(title,'notes.md','Current time'),true,title);
+});
+test('A saved whole file with unconfirmed permission points to Undo and cannot look like a pending proposal',()=>{
+ const c={whole:true,available:false,matches:false,filePermissionIssue:true,label:'Flux could not confirm permission for this saved change.'};
+ const receipt={id:'older',savedBy:'flux',after:'after',comparison:c,team:{after:'after',matchesFinal:true,filePermissionIssue:true}};
+ const row={filePermissionIssue:true,receipt:'older',status:'blocked',needsRevision:true,savedReviewIssue:true};
+ assert.equal(previewIssueTitle(row),'Check the saved file');
+ assert.equal(reviewTitle(c,receipt,row),'Check the saved file');
+ assert.equal(reviewTitle(c,null,row),'Check the saved file');
+ assert.match(comparisonText(c,receipt),/permission/);assert.match(teamText(receipt),/does not guide team selection/i);
+ assert.match(revisionCheckText(row),/Undo/);
+ assert.equal(reviewLabel({filePermissionIssue:true},c,true,row),'Permission unconfirmed');
+ assert.equal(previewIssueTitle({answeredQuestion:true}),'Review only');
+});
+
+// The destination matters as much as the verb. Even a perfectly formatted
+// replacement in every reply cannot expand the user's original request.
+test('A request to change a reply leaves private files alone',()=>{
+ for(const title of [
+   'Include the current delay in your answer.', 'Add the event time to your reply.', 'Include the delay in the response.',
+   'Change the time in your reply only.', 'Write the start time here.', 'Write the new delay in this conversation.',
+   'Please put the event time in the chat.', 'Write out the current value for me to read.',
+   'Make the event time clearer in your answer.', 'Include the start time in your next message.',
+   'Update the time only in the answer you give me.', 'Write a one-sentence answer about the current time.',
+   'Add the file name to what you tell me.', 'Repeat the current value.', 'Include the current time when you respond.',
+   'Include the current value in your final response.', 'Write down the current delay.', 'Translate the current delay into seconds.',
+   'Translate the note into French for me.', 'Put the delay in a chat message.', 'Add the delay to the explanation you give me.',
+   'Make your reply shorter.', 'Change the message to Ready in your response.',
+   'Add it to your answer about the chat label in this file.', 'Add 8 to my next message.', 'Include only the current start time in your response.',
+   'Please give me the answer.', 'Update me on the changes.', 'Write down the start time.',
+   '[AI-typed: Claude] Include the new value IN YOUR ANSWER.', 'Add the current delay to your reply, please.']){
+  for(const [path,source] of [['notes.md','Ready'],['new.md',null],['settings.json','{"doubleClickMs":0,"label":"Ready"}'],
+    ['new.json','{"start":0,"end":12}'],['form.json','{"doubleClickMs":0}'],['test.js','const x=1;']])
+    assert(readOnlyFile(title,path,source),title+' at '+path);
+ }
+});
+test('An explicit file destination can still authorize a rewrite or translation',()=>{
+ for(const title of ['Translate the text in this file into French.', 'Translate this file into French.',
+   'Add the time to the file.','Include the new time in the file.','Update the message in this file.',
+   'Change the event time to ten.','Add a paragraph to the end.','Write a short greeting.','Fix the incorrect event time.',
+   'Please edit the file to include the revised hours.', 'Change the chat label in this file.'])
+   assert(!readOnlyFile(title,'notice.md','Original'),title);
+});
+test('Answer-only wording wins even with a file name and an apparent edit',()=>{
+ for(const title of [
+  'Change the time from notice.md in your reply only.', 'Add the start time from event.json to your next answer.',
+  'Update this file only in your answer.', 'Put the current value into a response to me.',
+  'Include the filename in the message you send me.', 'Write a possible solution for me to consider.',
+  'Make a list of changes.', 'Add the current values to a summary.', 'Write down what the file says.',
+  'Write a sentence explaining the time to me.', 'Translate settings.json into plain English.'])
+   assert(readOnlyFile(title,'notes.txt','Event time is noon.'),title);
+});
+test('A plain request for the delay can bind only to a clear original field',()=>{
+ for(const title of ['Change the delay to 697.','Please set the delay to 697 ms.', 'Update the delay to 697 milliseconds.']){
+   for(const src of ['{"doubleClickMs":0}', '{"doubleClickMs":0,"label":"Registration"}']){
+    const goals=fileGoals('settings.json',title,src);
+    assert.deepEqual(goals,[{field:'doubleClickMs',value:697}]);
+    assert.equal(reviewTarget('settings.json',src,goals,title).field,'doubleClickMs');
+   }
+ }
+ assert.deepEqual(fileGoals('file.json','Change the delay to 697.','{"delay":0,"doubleClickMs":3}'),[{field:'delay',value:697}]);
+ assert.deepEqual(fileGoals('file.json','Set delay to 697.','{"unrelated":0}'),[{field:'delay',value:697}]);
+});
+test('Ambiguous delay wording must not give a team a choice of settings or units',()=>{
+ for(const src of ['{"doubleClickMs":0,"retryDelay":5}','{"doubleClickMs":0,"max":2}',
+  '{"doubleClickMs":0,"waitMs":"variable"}','{"doubleClickMs":0,"delay":false}', '{"nested":{"delay":1},"doubleClickMs":0}',
+  '{"doubleClickMs":0,"doubleClickMs":5}', '{"holder":"empty"}']){
+  const title='Change the delay to 697.',path='settings.json',task={title,path,key:'a',project:1,version:1};
+  const goals=fileGoals(path,title,src);
+  assert(needsPermission(task,src,goals,numericPlan(task,src,goals)),src);
+ }
+ for(const title of ['Set the delay to 5 seconds.', 'Change the delay to 697 then wait.',
+  'Change the delay to 697. Put it in the chat only.', 'Set the delay to 697 in your reply.',
+  'Set the delay to 697 or 800.', 'Set the delay to 697. Never mind.'])
+  assert(readOnlyFile(title,'settings.json','{"doubleClickMs":0,"label":"Ready"}'),title);
+});
+test('The read-only explanation never asks someone to approve a nonexistent change',async()=>{
+ const {reviewRationale}=await import('../web/workbench.js');
+ const reason='Check who can view or change the data. You must review this edit before it is saved.';
+ for(const task of [{needsRevision:true},{needsRevision:true,answeredQuestion:true}]){
+  const line=reviewRationale({reason},task);
+  assert.doesNotMatch(line,/review this edit|before it is saved|approve|automatic/i);
+  assert.match(line,/reply|answer|chat/i);
+ }
+ assert.equal(reviewRationale({reason},{}),reason);
+ assert.equal(reviewRationale({reason:'Permission unconfirmed'},{needsRevision:true,receipt:'earlier'}),'Permission unconfirmed');
+});
+
+test('Asking for a description or a place in the conversation has no file destination',()=>{
+ for(const title of ['Write the date in our discussion.', 'Add the delay below.', 'Write a sentence containing the event time.',
+  'Write a status update on this file.', 'Include the start time when replying.', 'Make a table showing me the current settings.',
+  'Put the value in your next line.', 'Include the start time in your analysis.', 'Write the event time on screen.',
+  'Write a short paragraph explaining the delay.', 'Put the time in your output.', 'Add the time to your next post.',
+  'Write the current date.', 'Write the exact value in this file in your response.']){
+  for(const path of ['schedule.md','schedule.json','app.js'])
+   assert(readOnlyFile(title,path,'{"when":3,"label":"One"}'),title);
+ }
+});
+test('Placing content explicitly in a document or heading keeps the requested file edit',()=>{
+ for(const title of ['Include the start time in the title.', 'Write a paragraph explaining the event in this file.',
+  'Put the date at the top.', 'Include the time in the footer.', 'Add a sentence to this document.',
+  'Write the new time into the schedule.', 'Put the name in the header.', 'Add the delay to my settings.'])
+  assert(!readOnlyFile(title,'schedule.md','Before'),title);
+});
+
+test('An answered question has one clear status and no saved result',async()=>{
+ const {chatAnswerReady,previewIssueTitle}=await import('../web/workbench.js');
+ const task={answeredQuestion:true,needsRevision:true,status:'draft',room:1};
+ assert.equal(chatAnswerReady(task),true);assert.equal(previewIssueTitle(task),'Answered');
+ for(const change of [{room:null},{status:'stale'},{status:'running'},{status:'checked'},{proposal:'proposal'},{receipt:'receipt'},
+  {needsRevision:false},{answeredQuestion:false},{savedReviewIssue:true},{localDraftIssue:'expired'}]){
+  assert.equal(chatAnswerReady({...task,...change}),false);
+  assert.notEqual(previewIssueTitle({...task,...change}),'Answered');
+ }
+});
+
+test('A request for understanding is not a request to change a file',()=>{
+ for(const t of ['Make sense of this file.','Improve my understanding of this file.','Sort out what the label means.',
+  'Improve our grasp of the document.','Correct my interpretation of this note.','Set out the contents of the file.',
+  'Make clear why the file says this.','Make this make sense.','Complete my understanding of this file.',
+  'Sort out why the heading has changed.','Make a note of the title.','Make a comparison of both sections.',
+  'Make the meaning of the file clear to us.','Set forth the list of changes.','Explain the file contents.',
+  'Fix our idea of what this document does.','Make it obvious to me what this field means.',
+  'Please improve how well I understand the note.','Make the file clear to me.','Make an assessment of the introduction.'])
+  for(const [path,before] of [['note.md','Before'],['settings.json','{"label":"Title","count":4}'],['file.txt',null]])
+   assert(readOnlyFile(t,path,before),t);
+});
+test('A request for a total cannot authorize a replacement file',()=>{
+ for(const title of ['Add up the numbers in the file.','Add the two numbers together.','Add these values for me.',
+  'Add up both values.','Add the numbers from the file together.','Add all the numbers in this file together.',
+  'Add the two values and tell me the result.','Add together all amounts in this document.',
+  'Add 8 and 5.','Add the first and second values.','Add one and two.','Add those prices.'])
+  assert(readOnlyFile(title,'settings.json','{"doubleClickMs":3,"retryMs":5}'),title);
+});
+test('Only an actual document, part or output is an edit target',()=>{
+ for(const title of ['Improve this file.','Sort the list.','Add a sentence to the file.','Correct the wording.',
+  'Make the title shorter.','Add a total row to the table.','Update the label.','Fix this file.',
+  'Please edit the introduction.','Move the heading to the top.','Rename the section to Help.',
+  'Add the date to the footer.','Change the start time to 4 pm.','Replace the last paragraph with the new text.'])
+  assert(!readOnlyFile(title,'event.md','Before'),title);
+ for(const title of ['Improve something.','Set something for later.','Fix what is wrong in this file.',
+  'Update me on this file.','Write a report about this document.','Change nothing in this file.',
+  'Add up the numbers and display the total in a message.','Make an educated guess about the title.'])
+  assert(readOnlyFile(title,'event.md','Before'),title);
+});
+test('A specific setting stays limited when the file contains two timers',()=>{
+ const original='{"doubleClickMs":1,"retryMs":200}';
+ for(const title of ['Choose a suitable delay.','Change the delay.','Update the delay to 697.'])
+  assert(readOnlyFile(title,'settings.json',original),title);
+ for(const title of ['Update doubleClickMs.','Change the retryMs field.','Set doubleClickMs to 697.'])
+  assert(!readOnlyFile(title,'settings.json',original),title);
+});
+
+test('A direct note status and document edit still work without accepting a question',()=>{
+ assert(!readOnlyFile('Mark as ready','note.txt','Pending'));
+ assert(!readOnlyFile('Change the contents of this file.','note.txt','Pending'));
+ assert(readOnlyFile('Mark as ready in your answer.','note.txt','Pending'));
+ assert(readOnlyFile('Mark as ready','settings.json','{"label":"Pending","count":2}'));
+ assert(readOnlyFile('Make sense of the contents of this file.','note.txt','Pending'));
+});
+
+const targetOf=async(title,original='{"label":"Old","enabled":false}',path='settings.json')=>{
+ const {requestedSetting}=await import('../server/reviewCheck.js');
+ return requestedSetting({title,path},original);
+};
+test('Literal label requirements are derived from the original instruction and source',async()=>{
+ for(const title of ['Set label to Open.','Change the label to Open.','Please rename the label to "Open".','[AI-typed: Claude] Set the label field to Open.','Update label from Old to Open.'])
+  assert.deepEqual(await targetOf(title),{field:'label',value:'Open'},title);
+});
+test('Quoted names retain case, accents, spaces and terminal punctuation',async()=>{
+ for(const label of ['Doors  open','Wélcome!','Open.','A “quoted” name','Open at 9','Open / Closed','  Done  '])
+  assert.deepEqual(await targetOf('Set label to '+JSON.stringify(label)+'.'),{field:'label',value:label});
+});
+test('True and false settings do not accept text or an instruction for another value',async()=>{
+ assert.deepEqual(await targetOf('Set enabled to true.'),{field:'enabled',value:true});
+ assert.deepEqual(await targetOf('Change the enabled field to FALSE.','{"enabled":true}'),{field:'enabled',value:false});
+ for(const phrase of ['"true"','on or off','1.0','active'])
+  assert(readOnlyFile('Change enabled to '+phrase+'.','settings.json','{"enabled":false}'));
+});
+test('The old value Pending in a direct replacement has to match the source',()=>{
+ const title='Change label from Pending to Doors open.';
+ assert(!readOnlyFile(title,'settings.json','{"label":"Pending"}'));
+ assert(readOnlyFile(title,'settings.json','{"label":"Other"}'));
+ for(const t of ['Change label from Pending to Open pending approval.','Change label to Open pending review.','Change the label to Open. Wait.','Change label from Pending to Open unless I cancel.'])
+  assert(readOnlyFile(t,'settings.json','{"label":"Pending"}'),t);
+});
+test('An unclear value, stale original or unfinished quote keeps the file read only',()=>{
+ for(const t of ['Set the label to Open or Closed.','Set label to "Open.','Set label to.','Change label from Other to Open.','Set the label to "".', 'Change label to Open and rename the file.'])
+  assert(readOnlyFile(t,'settings.json','{"label":"Old"}'),t);
+});
+test('Explicit text constraints do not invent a value for a delegated edit or a number',async()=>{
+ for(const t of ['Update the label.','Improve the label.','Please edit label.','Make the label shorter.','Change the file.'])
+  assert.equal(await targetOf(t),null);
+ assert.equal(await targetOf('Set count to 21.','{"count":8}'),null);
+ assert.equal(await targetOf('Change the label to Open.','Old','notes.md'),null);
+});
+
+test('Only a unique field spelling can be inferred from capitalization',async()=>{
+ assert.deepEqual(await targetOf('Set Label to Open.'),{field:'label',value:'Open'});
+ assert(readOnlyFile('Change LABEL to Open.','settings.json','{"Label":"Old","label":"Other"}'));
+ assert.deepEqual(await targetOf('Set Label to Open.','{"Label":"A","label":"B"}'),{field:'Label',value:'Open'});
+});
+test('An invalid named number cannot grant an unlimited change to that setting',()=>{
+ for(const t of ['Change count to 1.1.','Set count to twenty.','Update count to 009.','Set count to 9007199254740992.','Change count to 1e2.'])
+  assert(readOnlyFile(t,'settings.json','{"count":4,"name":"Alpha"}'),t);
+ assert(!readOnlyFile('Change count to 11.','settings.json','{"count":4,"name":"Alpha"}'));
+});
+test('An exact field instruction with a quoted key remains limited to that key',async()=>{
+ for(const title of ['Set "label" to Open.',"Change the 'label' to Open.",'Change “label” to Open.'])
+  assert.deepEqual(await targetOf(title),{field:'label',value:'Open'});
+});
+
+test('A trailing delay never gives permission to change a clock immediately',()=>{
+ for(const when of ['in a bit','in an hour','in 5 minutes','in a few days','soon','sometime','tomorrow','next week','at 7:30','on March 3','tonight','later','when I get back','in a little while','within a month','next payday','at your convenience','in 30s','Thursday morning','in a fortnight','after lunch'])
+  assert(readOnlyFile('Change the start time to 4 pm '+when+'.','event.md','Meet at 3 pm.'),when);
+});
+test('Editing later cannot be smuggled into a correction or file location',()=>{
+ for(const when of ['tomorrow','next Tuesday','in three days','in an hour','in 5m','around 4 pm','this afternoon','in a moment','at the end of the week','when I say so','at noon','soon'])
+  for(const verb of ['Fix the typo in the note','Edit this file','Change the start time','Update this note'])
+   assert(readOnlyFile(verb+' '+when+'.','note.md','Meet at 3 pm.'),verb+' '+when);
+});
+test('Only a complete requested clock value can authorize a time change',()=>{
+ for(const value of ['4 pm','9:05 am','14:39','04:00','11:59PM','12 am'])
+  assert(!readOnlyFile('Set the event time to '+value+'.','event.md','Meet at 3 pm.'),value);
+ for(const value of ['4 pm or 5 pm','16:70','14 pm','3.5 pm','12:00 tomorrow','4 pm if convenient','4 pm and erase the date','4 PM, soon','4 pm (pending)','4 pm for now','4 pm / 6 pm'])
+  assert(readOnlyFile('Set the event time to '+value+'.','event.md','Meet at 3 pm.'),value);
+});
+test('A task cannot guess which one of two clock values to change',()=>{
+ for(const original of ['Meet at 3 pm and 4 pm.','Meet at 3 pm. Finish at 3 pm.','Meet when ready.','',undefined])
+  assert(readOnlyFile('Set the start time to 4 pm.','event.md',original),String(original));
+});
+test('Moving or renaming the selected file does not replace its contents',()=>{
+ for(const t of ['Rename the file.','Rename this file to next.md.','Rename event.md.','Move this file to another folder.','Delete the file.','Remove this document.','Rename the note.'])
+  assert(readOnlyFile(t,'event.md','Ready'),t);
+});
+test('An external file, calendar or other note cannot authorize a local change',()=>{
+ for(const t of ['Fix the time in my calendar.','Update my calendar.','Change the time on the calendar.','Update the time in schedule.md.','Fix the typo in another file.','Change the time in my other note.','Add the time to my calendar.','Edit this note in my calendar.','Change the time in the file in another folder.','Set the label in another file.'])
+  assert(readOnlyFile(t,'event.md','Ready at 3 pm.'),t);
+});
+test('A deliberate field value can include temporal words inside quotes',()=>{
+ for(const name of ['Tomorrow','Open next Friday','Doors open in 5 minutes','Sunday at noon','In an hour']){
+  const title='Set the label to "'+name+'".';
+  assert(!readOnlyFile(title,'tags.json','{"label":"New","state":"Ready"}'),name);
+ }
+});
+test('An unquoted delay at the end of an instruction stays on hold',()=>{
+ for(const tail of ['tomorrow','next Monday','in an hour','within three days','on Friday','at noon','soon','sometime','after lunch','when ready'])
+  for(const title of ['Set label to Open ','Update the label ','Change the label from New to Open '])
+   assert(readOnlyFile(title+tail+'.','tags.json','{"label":"New","state":"Ready"}'),title+tail);
+});
+test('A clock instruction must concern the only time in this file',()=>{
+ for(const [title,source] of [['Set the end time to 5 pm.','The start time is 4 pm.'],['Set the start time to 5 pm.','Event ends at 4 pm.'],['Change the time from 3 pm to 5 pm.','Start at 4 pm.'],['Update the start time to 5 pm.','Only date: 2026-08-01.']])
+  assert(readOnlyFile(title,'hours.md',source),title);
+});
+test('Straightforward changes to the selected document still work',()=>{
+ for(const title of ['Fix the typo in the note.','Update the file.','Revise this note.','Please correct the typo.','Make the note clearer.','Edit this file.','Change the start time to 4 pm.','Change the start time from 3 pm to 4 pm.','Replace the start time with 16:30.'])
+  assert(!readOnlyFile(title,'hours.md','Meet at 3 pm.'),title);
+});
+
+const boundEdit=async(title,original,path='notes.md')=>{
+ const policy=await import('../server/reviewCheck.js');
+ const {matchesRequestedValue,onlyRequestedFields}=await import('../server/vault.js');
+ const task={path,title},goals=policy.exactGoals(path,title,original);
+ const required=(policy.fileRequirement??policy.requestedSetting)(task,original);
+ const choice=policy.choiceField(task,original,goals);
+ return draft=>!readOnlyFile(title,path,original)&&!required?.unclear&&
+  matchesRequestedValue(draft,required,original)&&onlyRequestedFields(original,draft,choice?[choice]:[]);
+};
+test('A spelled hour binds the exact time and all surrounding words',async()=>{
+ const source='Event starts at nine.\nDress code: blue.\n';
+ for(const title of ['Change the start time to ten.','Set the event time to ten.','Change the time from nine to ten.']){
+  const accepts=await boundEdit(title,source);
+  assert(accepts(source.replace('nine','ten')),title);
+  for(const bad of ['eleven','ten or eleven','ten thirty','10 pm','ten more'])assert(!accepts(source.replace('nine',bad)),bad);
+  assert(!accepts(source.replace('nine','ten').replace('blue','red')));
+ }
+});
+test('An unsupported time expression never means any time is fine',async()=>{
+ for(const x of ['four oclock','seven thirty','half past four','a quarter past five','eleven in the morning','Friday','the usual time','two hours earlier']){
+  const accepts=await boundEdit('Set the event time to '+x+'.','Event time is nine.');
+  assert(!accepts('Event time is eleven.'),x);
+ }
+});
+test('A missing start time cannot redirect the edit to a bus or a deadline',async()=>{
+ for(const before of ['Bus returns at 3 pm.','Event wraps up at 3 pm.','Event start TBD. Lunch at 3 pm.','The deadline is 3 pm.','Event begins at nine. Gates close at 3 pm.','Previous shift starts at 3 pm.','Ticket sales start at 3 pm.']){
+  const accepts=await boundEdit('Change the start time to 4 pm.',before);
+  assert(!accepts(before.replace('3 pm','4 pm')),before);
+ }
+});
+test('An explicit weekday can change just the line named by the user',async()=>{
+ const original='Event date: Thursday.\r\nRoom: A.\r\n';
+ for(const title of ['Change the date to Friday.','Set the event date to Friday.','Change the date from Thursday to Friday.']){
+  const accepts=await boundEdit(title,original);
+  assert(accepts(original.replace('Thursday','Friday')),title);
+  assert(!accepts(original.replace('Thursday','Sunday')),title);
+  assert(!accepts(original.replace('Thursday','Friday').replace('A','B')),title);
+ }
+});
+test('A named line never matches two labels or a different original',async()=>{
+ for(const source of ['Date: Thursday\nDate: Sunday\n','Return date: Thursday\n','Date: Saturday\n','Not a date.']){
+  const accepts=await boundEdit('Change the date from Thursday to Friday.',source);
+  assert(!accepts(source.replace(/Thursday|Saturday|Not a date/,'Friday')),source);
+ }
+});
+test('A title has an exact value in a note and a markdown heading',async()=>{
+ for(const source of ['# Spring Fair\nOther data.\n','Event title: Spring Fair.\n','Title: Spring Fair\n']){
+  const accepts=await boundEdit('Set the title to "Summer Fair".',source);
+  assert(accepts(source.replace('Spring','Summer')),source);
+  assert(!accepts(source.replace('Spring','Autumn')),source);
+  assert(!accepts(source.replace('Spring','Summer')+'\n'),source);
+ }
+});
+test('Current and existing point to the same setting and keep its constraints',async()=>{
+ const s='{"label":"Old","Label":"Other","active":true}';
+ for(const prompt of ['Set the current label to Open.', 'Rename the existing label to Open.', 'Change the label field to Open.']){
+  const accepts=await boundEdit(prompt,s,'settings.json');
+  assert(accepts(s.replace('Old','Open')),prompt);
+  for(const bad of [s.replace('Other','Open'),s.replace('Old','Closed'),s.replace('Old','Open').replace('true','false')])assert(!accepts(bad),prompt);
+ }
+});
+test('A qualified name never silently becomes a whole file instruction',async()=>{
+ const before='{"label":"Old","description":"Help"}';
+ for(const title of ['Change the status label to Open.','Set the button label to Open.','Rename the current title to Open.','Update the heading to Open.','Set the time to noon.','Change the third label to Open.','Change the label using the word Open.']){
+  const accepts=await boundEdit(title,before,'settings.json');
+  assert(!accepts(before.replace('Old','Closed')),title);
+ }
+});
+test('A numeric start or end named in words must not change the other hour',async()=>{
+ const before='{"start":9,"end":18,"room":"Blue"}';
+ for(const [word,field] of [['ten','start'],['five','end']]){
+  const accepts=await boundEdit('Change the event '+field+' time to '+word+'.',before,'event.json');
+  const next={...JSON.parse(before),[field]:word==='ten'?10:5};
+  assert(accepts(JSON.stringify(next)));
+  assert(!accepts(JSON.stringify({...next,room:'Red'})));
+  assert(!accepts(JSON.stringify({...next,[field]:7})));
+  assert(!accepts(JSON.stringify({...next,[field]:word})));
+ }
+});
+test('Unverified destinations cannot become ordinary edits',async()=>{
+ for(const title of ['Update the label for the exported copy only.','Change the label for display only.','Update the label for the website.','Fix the typo for illustration only.','Revise the note as a demo only.','Add a heading to a file I will send you.','Add a line to my notes app.','Add text to this document as a mockup only.']){
+  const accepts=await boundEdit(title,'{"label":"Old","description":"Help"}','settings.json');
+  assert(!accepts('{"label":"New","description":"Help"}'),title);
+ }
+});
+test('Explicitly quoted labels retain ordinary words about scheduling and reviews',async()=>{
+ for(const value of ['For illustration only','Open tomorrow','Next Monday','Wait for me','Open next week']){
+  const accepts=await boundEdit('Set the label to "'+value+'".','{"label":"Old"}','settings.json');
+  assert(accepts(JSON.stringify({label:value})),value);
+  assert(!accepts('{"label":"Today"}'),value);
+ }
+});
+test('A prose replacement cannot leak across lines or change extra text',async()=>{
+ for(const [key,oldValue,good,bad] of [['Label','Start','Finish','End'],['Price','$10','$12','$20'],['Location','Hall A','Hall B','Hall C']]){
+  const src=key+': '+oldValue+'\nDetails: unchanged.\n';
+  const accepts=await boundEdit('Change the '+key+' to '+good+'.',src);
+  assert(accepts(src.replace(oldValue,good)),key);
+  assert(!accepts(src.replace(oldValue,bad)),key);
+  assert(!accepts(src.replace(oldValue,good).replace('unchanged','changed')),key);
+ }
+});
+
+test('A change to a missing part of a structured file cannot alter another field',async()=>{
+ for(const what of ['note','form','header in this document','note in the schedule','event time','start time','event title']){
+  const accepts=await boundEdit('Update the '+what+'.','{"label":"Start","size":12}','settings.json');
+  assert(!accepts('{"label":"Stop","size":12}'),what);
+ }
+});
+test('A single requested label cannot swallow its destination or a restriction',async()=>{
+ for(const suffix of ['for display only','as an example','as a mockup only','for the website','for my other file','for the exported copy only']){
+  const change=await boundEdit('Change label to Open '+suffix+'.','{"label":"Old"}','settings.json');
+  for(const value of ['Open','Open '+suffix])assert(!change(JSON.stringify({label:value})),suffix);
+ }
+});
+test('Ordinary text for a label stays usable when the new value is quoted',async()=>{
+ for(const text of ['For display only','Open for registration','Closed for repairs','Members only']){
+  const accepts=await boundEdit('Set the label to "'+text+'".','{"label":"Old"}','settings.json');
+  assert(accepts(JSON.stringify({label:text})),text);
+  assert(!accepts(JSON.stringify({label:'Different'})));
+ }
+});
+test('Line replacement never consumes another field or sentence on the same line',async()=>{
+ for(const line of ['Title: Picnic. Location: School.','Title: Picnic. Bring lunch.','Title: Picnic | Room 2','Title: Picnic; come early']){
+  const accepts=await boundEdit('Change the title to Fair.',line);
+  assert(!accepts('Title: Fair.'),line);assert(!accepts('Title: Fair'),line);
+ }
+});
+test('A time correction in a structured file keeps the neighboring values intact',async()=>{
+ for(const t of ['Update the event time.', 'Fix the incorrect event start time.', 'Include the new event time in the file.']){
+  const accepts=await boundEdit(t,'{"start":9,"end":11}','event.json');
+  assert(accepts('{"start":10,"end":11}'));
+  assert(!accepts('{"start":10,"end":12}'));assert(!accepts('{"start":10}'));
+ }
+});
+test('A help page can still be rewritten to explain a change',async()=>{
+ const accepts=await boundEdit('Rewrite the help page to explain signup behavior.','Sign up.','help.md');
+ assert(accepts('Click once to sign up.'));
+});
+
+const springNote='Event title: Spring Fair.\nLocation: Hall A.\nDate: Thursday.\n';
+test('An unspecified new title can only change the one existing title',async()=>{
+ for(const goal of ['Edit the title.', 'Revise the event title.', 'Update the title in this file.', 'Rewrite the title.', 'Improve the title.', 'Make the title shorter.']){
+  const ok=await boundEdit(goal,springNote);
+  assert(ok(springNote.replace('Spring Fair','Fair')),goal);
+  assert(!ok(springNote.replace('Hall A','Hall B')),goal);
+  assert(!ok(springNote.replace('Spring','Summer').replace('Hall A','Hall B')),goal);
+  assert(!ok(springNote.replace('Spring Fair','')),goal);
+ }
+});
+test('A missing or repeated named part keeps the note intact',async()=>{
+ for(const content of ['Name: Spring\nLocation: Hall A.\n','Title: Spring\nTitle: Fall\n','Guest title: Spring\n','Title: Spring. Place: Hill.\n','# Spring\nTitle: Fair\n']){
+  const ok=await boundEdit('Edit the title.',content);
+  assert(!ok(content.replace('Spring','Summer')),content);
+ }
+});
+test('The side of a note outside a delegated change is byte exact',async()=>{
+ const source='Title:  Fair.\r\nDate: Friday.\r\nVenue: Garden.\r\n';
+ const ok=await boundEdit('Edit the date.',source);
+ const change=source.replace('Friday','Wednesday');
+ assert(ok(change));assert(!ok(change.replaceAll('\r','')));
+ assert(!ok(change+'More'));assert(!ok(change.replace('  ',' ')));
+ assert(!ok(change.replace('Wednesday','Wednesday.\nDate: Sunday')));
+});
+test('A title in Markdown keeps its heading marks and the body below',async()=>{
+ const before='# The play\n\nSeats: 10\n';
+ const ok=await boundEdit('Rewrite the title.',before);
+ assert(ok('# New play\n\nSeats: 10\n'));
+ for(const bad of ['New play\n\nSeats: 10\n','## New play\n\nSeats: 10\n','# New play\n','# New play\n\nSeats: 80\n'])assert(!ok(bad),bad);
+});
+test('Fixing a typo inside the title cannot change another part',async()=>{
+ const source='Title: Sprng Fair.\nVenue: Hall A.\n';
+ const ok=await boundEdit('Fix the typo in the title.',source);
+ assert(ok(source.replace('Sprng','Spring')));
+ assert(!ok(source.replace('Hall A','Hall B')));
+ assert(!ok(source.replace('Sprng','Spring').replace('Hall A','Hall B')));
+ assert(!ok(source.replace('Sprng Fair','Winter Market')));
+});
+test('A delegated venue or date leaves all other labels alone',async()=>{
+ for(const [title,old,next] of [['Update the location.','Hall A','Garden'],['Change the event date.','Thursday','Friday'],['Edit the date in this note.','Thursday','Friday']]){
+  const ok=await boundEdit(title,springNote);
+  assert(ok(springNote.replace(old,next)),title);assert(!ok(springNote.replace('Spring','Autumn')),title);
+ }
+});
+test('A clock edit without a specified value still needs the right clock',async()=>{
+ const original='Event starts at 3 pm.\nVenue: Hall A.\n';
+ const ok=await boundEdit('Update the start time.',original);
+ assert(ok(original.replace('3 pm','4 pm')));
+ assert(!ok(original.replace('Hall A','Hall C')));
+ assert(!ok(original.replace('3 pm','5 pm').replace('Hall A','Hall C')));
+ const bus='Last bus at 3 pm.\nVenue: Hall A.\n';
+ assert(!(await boundEdit('Update the start time.',bus))(bus.replace('3 pm','4 pm')));
+});
+test('An add operation must retain the original note in order',async()=>{
+ for(const goal of ['Add a line to this note.', 'Add a sentence at the start.', 'Append a line to this document.', 'Insert a line at the end.', 'Add the new event details to the file.', 'Add a greeting.']){
+  const ok=await boundEdit(goal,springNote);
+  assert(!ok('Event canceled.\n'),goal);
+  assert(!ok('Hello!\n'+springNote.replace('Thursday','Monday')),goal);
+  assert(!ok(springNote.replace('Hall A','Hall B')+'Goodbye\n'),goal);
+ }
+});
+test('A literal append accepts exactly the named text at the end',async()=>{
+ const ok=await boundEdit('Append "Welcome" to this file.',springNote);
+ assert(ok(springNote+'Welcome\n'));
+ for(const x of [springNote+'Goodbye\n',springNote+'Welcome\nOther\n','Welcome\n'+springNote,'Welcome\n',springNote+'Welcome!\n',springNote+'Welcome\nWelcome\n'])assert(!ok(x),x);
+});
+test('A literal addition at the top cannot be placed at the end',async()=>{
+ for(const goal of ['Prepend "Welcome" to this file.', 'Put "Welcome" at the top.', 'Add "Welcome" to the top of this file.', 'Insert "Welcome" at the beginning.']){
+  const ok=await boundEdit(goal,springNote);
+  assert(ok('Welcome\n'+springNote),goal);
+  assert(!ok(springNote+'Welcome\n'),goal);assert(!ok('Welcome\n'),goal);
+ }
+});
+test('An added line keeps the previous last line and its final newline',async()=>{
+ for(const goal of ['Add a line at the end of this file.','Append a line to the file.','Add a closing line to the end.']){
+  const ok=await boundEdit(goal,springNote);
+  assert(ok(springNote+'Welcome\n'),goal);
+  assert(!ok('Welcome\n'+springNote),goal);
+  assert(!ok(springNote+'One\nTwo\n'),goal);
+  assert(!ok(springNote.trimEnd()+'More\n'),goal);
+ }
+});
+test('A greeting is a new line before the existing message',async()=>{
+ const ok=await boundEdit('Add a greeting.',springNote);
+ assert(ok('Hello everyone!\n'+springNote));assert(!ok(springNote+'Hi\n'));assert(!ok('Hello everyone!\nEvent soon.\n'));
+});
+test('An addition to a structured file creates one member without modifying a sibling',async()=>{
+ const old='{"label":"Event","limit":40,"active":true}';
+ for(const goal of ['Add a venue to this file.', 'Add the venue to the record.', 'Update the file to include a venue.']){
+  const ok=await boundEdit(goal,old,'settings.json');
+  const value='{"label":"Event","limit":40,"active":true,"venue":"Garden"}';
+  assert(ok(value),goal);
+  assert(!ok(value.replace('40','41')),goal);
+  assert(!ok(value.replace('"venue"','"location"')),goal);
+  assert(!ok('{"label":"Off"}'),goal);
+  assert(!ok(value.replace('true','false')),goal);
+  assert(!ok(value.replace('true','true,"fee":5')),goal);
+ }
+});
+test('An added property cannot overwrite an existing one or create duplicates',async()=>{
+ const before='{"label":"Event","venue":"Old"}';
+ const ok=await boundEdit('Add a venue to the file.',before,'settings.json');
+ assert(!ok('{"label":"Event","venue":"New"}'));
+ assert(!ok('{"label":"Event","venue":"Old","venue":"New"}'));
+ const item=await boundEdit('Add a venue to the file.','{"venue":false,"label":"Old"}','settings.json');
+ assert(!item('{"venue":"New","label":"Old"}'));
+});
+test('A new property keeps exact large numbers and nested members intact',async()=>{
+ const before='{"label":"Event","notes":[1,{"id":9007199254740992}]}';
+ const ok=await boundEdit('Add a venue to this document.',before,'settings.json');
+ const next=before.slice(0,-1)+',"venue":"Front"}';
+ assert(ok(next));assert(!ok(next.replace('992','993')));
+ assert(!ok(next.replace('[1,','[2,')));assert(!ok(next.replace('Front','')));
+});
+test('An unsupported addition cannot authorize rewriting a number',async()=>{
+ const before='{"doubleClickMs":0,"label":"Registration"}';
+ const ok=await boundEdit('Add the new event details to the file.',before,'settings.json');
+ assert(!ok(before.replace(':0',':697')));
+});
+test('A greeting or title for another destination does not authorize an edit',async()=>{
+ for(const title of ['Add a greeting to my response.','Put "Hello" in the chat.','Append a greeting to the other file.','Add a line at the end of my email.','Edit the title in the calendar.','Change the title next week.','Add a greeting after I confirm.']){
+  const ok=await boundEdit(title,springNote);
+  assert(!ok('Hello\n'+springNote),title);assert(!ok(springNote.replace('Spring','New')),title);
+ }
+});
+test('A plain request to rewrite the whole document is still a valid task',async()=>{
+ const ok=await boundEdit('Rewrite this document.',springNote);
+ assert(ok('A better version.\n'));
+});

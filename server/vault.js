@@ -224,7 +224,98 @@ function numericChecks(file,fields){
     return {field:rule.field,value:rule.value};
   });
 }
-function verify(file,text,tests,sample=false,exactChecks=[]) {
+// Matching a requested number is only half the check. Everything outside
+// the selected top-level fields must still be there and have the same
+// value. Compare parsed keys and strings, but retain exact number tokens
+// so that rounding cannot erase a change in an unrelated identifier.
+export function onlyRequestedFields(before,after,names){
+  if(!names.length)return true;
+  try{
+    const tokens=new Map(),integers=new Set();
+    function document(text){
+      const object=JSON.parse(text,(_key,value,context)=>{
+        if(typeof value!=='number')return value;
+        const spelling=context?.source;
+        if(typeof spelling!=='string')throw Error('Missing original number');
+        if(!tokens.has(spelling))tokens.set(spelling,Symbol());
+        const token=tokens.get(spelling);
+        if(Number.isSafeInteger(value)&&/^(?:0|-?[1-9]\d*)$/.test(spelling))integers.add(token);
+        return token;
+      });
+      if(!object||typeof object!=='object'||Array.isArray(object)||!distinctMembers(text,object))
+        throw Error('Expected one unambiguous object');
+      return object;
+    }
+    const previous=document(before??'{}'),next=document(after);
+    for(const field of new Set(names)){
+      if(!Object.hasOwn(next,field))return false;
+      const earlier=Object.hasOwn(previous,field)?previous[field]:undefined;
+      if(typeof earlier==='string'||typeof earlier==='boolean'){
+        if(typeof next[field]!==typeof earlier)return false;
+      }else if(!integers.has(next[field]))return false;
+      // An existing group of settings is not a single editable number.
+      if(Object.hasOwn(previous,field)&&previous[field]!==null&&typeof previous[field]==='object')return false;
+      delete previous[field];delete next[field];
+    }
+    const pending=[[previous,next]];
+    while(pending.length){
+      const [a,b]=pending.pop();
+      if(a===b)continue;
+      if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+      const keys=Object.keys(a);
+      if(keys.length!==Object.keys(b).length)return false;
+      for(const key of keys){
+        if(!Object.hasOwn(b,key))return false;
+        pending.push([a[key],b[key]]);
+      }
+    }
+    return true;
+  }catch{return false}
+}
+// Preserve both type and exact text. Validate the actual file again under
+// the write lock, even if the preview came from an earlier build.
+export function matchesRequestedValue(text,requirement,original){
+  if(requirement==null)return true;
+  if(requirement.kind==='clock'||requirement.kind==='line'){
+    return requirement.field===null&&!requirement.unclear&&!requirement.unlocated&&
+      typeof original==='string'&&typeof text==='string'&&
+      hash(original)===requirement.original&&hash(text)===requirement.expected;
+  }
+  const {field,value}=requirement;
+  if(requirement.kind==='status'){
+    if(requirement.unclear||requirement.field!==null||typeof value!=='string')return false;
+    try{
+      const data=JSON.parse(text);
+      return !!data&&typeof data==='object'&&!Array.isArray(data)&&distinctMembers(text,data)&&
+        Object.hasOwn(data,'state')&&data.state===value;
+    }catch{return false}
+  }
+  if(requirement.kind==='hour'){
+    if(requirement.unclear||!fieldNameForValue.test(field)||!Number.isSafeInteger(value)||value<1||value>12)return false;
+    try{
+      const data=JSON.parse(text,(_k,v,ctx)=>typeof v==='number'&&!/^[1-9][0-9]?$/.test(ctx?.source??'')?null:v);
+      return !!data&&typeof data==='object'&&!Array.isArray(data)&&distinctMembers(text,data)&&
+        Object.hasOwn(data,field)&&data[field]===value;
+    }catch{return false}
+  }
+  if(requirement.kind!=null)return false;
+  if(requirement.unclear||typeof field!=='string'||!fieldNameForValue.test(field)||
+     !['string','boolean'].includes(typeof value))return false;
+  try{
+    const data=JSON.parse(text);
+    return !!data&&typeof data==='object'&&!Array.isArray(data)&&distinctMembers(text,data)&&
+      Object.hasOwn(data,field)&&data[field]===value;
+  }catch{return false}
+}
+const fieldNameForValue=/^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+function limitedFields(numbers,choice){
+  if(numbers.length)return numbers.map(n=>n.field);
+  if(choice==null)return [];
+  if(typeof choice!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(choice))
+    fail('Choose a setting before checking the draft.');
+  return [choice];
+}
+function verify(file,text,tests,sample=false,exactChecks=[],original,choice=null,skipScope=false,requiredValue=null) {
   const checks=[];
   const add=(label,ok)=>checks.push({kind:'static',text:'',label,ok});
   add('Contains text',!!text.trim());
@@ -254,6 +345,13 @@ function verify(file,text,tests,sample=false,exactChecks=[]) {
       checks.push({kind:'number',field,value,label:field+' must equal '+value,ok});
     }
   }
+  if(requiredValue!=null&&(choice!==requiredValue.field||!matchesRequestedValue(text,requiredValue,original)))
+    checks.push({kind:'static',text:'',label:['clock','hour'].includes(requiredValue.kind)?'Change only the requested time':requiredValue.kind==='line'?'Change only the requested text':'Match the requested value',ok:false});
+  const fields=limitedFields(exactChecks,choice);
+  // Preserve the existing list of successful checks. An out-of-scope
+  // edit is a separate failure, just like an invalid structure.
+  if(!skipScope&&!onlyRequestedFields(original,text,fields))
+    checks.push({kind:'static',text:'',label:'Keep other settings unchanged',ok:false});
   return sample?[...checks,...registrationChecks(text)]:checks;
 }
 // One contiguous unified hunk with context. Preserve trailing newline differences.
@@ -540,7 +638,7 @@ export function createVault(root,{legacySample}={}) {
     // A pre-upgrade score is useful only if the original proposal has
     // a matching, checked save. Never reconstruct a missing project to
     // inspect its history, and never read old file contents for this.
-    savedProposals(id,confirmNumber) {
+    savedProposals(id,confirmNumber,confirmFile) {
       const dir=project(base,id,false);
       if(!dir)return new Map();
       const ledger=ledgerFile(dir);
@@ -557,8 +655,9 @@ export function createVault(root,{legacySample}={}) {
           const valid=value.id===row.id&&value.action==='apply'&&value.ok===true&&
            (value.savedBy==='you'||value.savedBy==='flux')&&value.manualDifference!==true&&
            team?.matchesFinal===true&&team.final&&team.after===value.after&&/^[a-f0-9]{64}$/.test(value.after)&&
-           (!c||(c.matches===true&&!c.edited&&!c.self&&(c.whole===true||
-             (typeof c.field==='string'&&confirmNumber?.(value)===true))))&&
+           (!c||(c.matches===true&&!c.edited&&!c.self))&&
+           (!c||c.whole===true?confirmFile?.(value)===true:
+             typeof c.field==='string'&&confirmNumber?.(value)===true)&&
            Array.isArray(checks)&&checks.length>1&&checks.every(x=>x?.ok===true)&&checks.at(-1).kind==='readback';
           // A proposal is single-use. Conflicting receipts prove nothing.
           result.set(key,valid&&!result.has(key)?team.final:null);
@@ -592,13 +691,20 @@ export function createVault(root,{legacySample}={}) {
         return receipt(tx,'import',file,null,saved,[],{origin:seed===true?'sample':'import'});
       });
     },
-    preview(id,{path,content,checks,sources,sample=false,exactChecks=[],comparison=null,approval=null}) {
+    preview(id,{path,content,checks,sources,sample=false,exactChecks=[],comparison=null,approval=null,choice=null,personal=false,readOnly=false,requiredValue=null}) {
       const file=nameOf(path), tests=rules(checks);
       checkText(content);
       const numbers=numericChecks(file,exactChecks);
-      const results=verify(file,content,tests,sample,numbers);
       return transaction(id,({files,db})=>{
         const old=get(files,file);
+        const own=personal===true&&comparison?.edited===true&&comparison.matches===false;
+        // A read-only multi-part request has no authorized edit scope.
+        // Keep the draft available for inspection and prohibit any apply.
+        // A time request needing clarification has no approved target
+        // value. Display it as a read-only draft. apply rejects its stored
+        // readOnly flag regardless of any confirmation in the request.
+        const paused=readOnly===true&&['clock','target'].includes(requiredValue?.kind)&&requiredValue.unclear;
+        const results=verify(file,content,tests,sample,numbers,old?.content,choice,own||readOnly===true,paused?null:requiredValue);
         if(old?.content===content) fail('There are no changes to preview.',409);
         const item={id:randomUUID(),path:file,content,before:old?.hash??null,after:hash(content),
           checks:results,...(comparison?{comparison}:{}),ok:results.every(x=>x.ok),created:Date.now(),sources:checkedSources(files,sources)};
@@ -606,16 +712,17 @@ export function createVault(root,{legacySample}={}) {
         // Failed candidates can be inspected, but cannot be published.
         db.prepare('DELETE FROM draft WHERE created <= ?').run(item.created-previewLifetime);
         db.prepare('INSERT INTO draft(id,payload,created) VALUES(?,?,?)')
-          .run(item.id,JSON.stringify({...item,version:old?.version??null,tests,sample,numbers,approval}),item.created);
+          .run(item.id,JSON.stringify({...item,version:old?.version??null,tests,sample,numbers,approval,choice,own,readOnly,requiredValue}),item.created);
         return {...item,diff:difference(file,old?.content,content)};
       });
     },
-    apply(id,proposal,required,comparison=null,acceptDifference=false,savedBy='you',team=null,approval=null) {
+    apply(id,proposal,required,comparison=null,acceptDifference=false,savedBy='you',team=null,approval=null,choice=null,personal=false,requiredValue=null) {
       const key=idOf(proposal);
       return transaction(id,tx=>{
         const row=tx.db.prepare('SELECT payload,created FROM draft WHERE id=?').get(key);
         if(!row) fail('Preview unavailable or already applied. Check a new preview.',409);
         const item=JSON.parse(row.payload), file=nameOf(item.path);
+        if(item.readOnly)fail('This draft is read-only. Revise the task before saving.',409);
         if(!usablePreview(item,key,row.created))
           fail('This preview expired or has failed checks. Check a new preview.',409);
         if((item.approval??null)!==approval||JSON.stringify(item.comparison??null)!==JSON.stringify(comparison))
@@ -625,10 +732,21 @@ export function createVault(root,{legacySample}={}) {
         const numbers=numericChecks(file,item.numbers??[]);
         if(required!==undefined&&JSON.stringify(numbers)!==JSON.stringify(numericChecks(file,required)))
           fail('The required checks changed. Review a fresh preview.',409);
-        const checks=verify(file,item.content,item.tests,item.sample,numbers);
-        if(!checks.every(x=>x.ok)) fail('A required check failed. Check a new preview.',409);
+        // Recheck under the write lock, including older passing previews
+        // that predate the limit on unrelated edits.
+        if(item.requiredValue!=null&&JSON.stringify(item.requiredValue)!==JSON.stringify(requiredValue))
+          fail('The requested value changed. Check a fresh preview.',409);
+        if(item.choice!=null&&choice!==item.choice)fail('The requested setting changed. Check a fresh preview.',409);
         const old=get(tx.files,file);
         if((old?.hash??null)!==item.before || (old?.version??null)!==item.version) stale(file);
+        const own=item.own===true&&personal===true&&comparison?.edited===true&&comparison.matches===false&&
+          savedBy==='you'&&acceptDifference===true&&team?.matchesFinal===false;
+        // A preview may flag new access settings for the user to inspect.
+        // Even a confirmed difference cannot add them to a status edit.
+        if(requiredValue?.kind==='status'&&!onlyRequestedFields(old?.content,item.content,['state']))
+          fail('Change only the original status. Keep the rest of the file unchanged.');
+        const checks=verify(file,item.content,item.tests,item.sample,numbers,old?.content,choice,own,requiredValue);
+        if(!checks.every(x=>x.ok)) fail('A required check failed. Check a new preview.',409);
         tx.db.prepare('DELETE FROM draft WHERE id=?').run(key);
         if(team&&team.after!==item.after)fail('The proposed file changed. Check again before saving.',409);
         const saved=publish(tx,file,old,item.content,item.sources);

@@ -1165,10 +1165,13 @@ async function fileRound({path='help.md',original='Pending',content='Ready for S
   const apply=(id,status,extra)=>work('apply',{...fields,id,confirm:true,...extra},status);
   return {work,source,view,file,line,fields,thread,score,apply,task:await viewTask(),viewTask};
 }
+// Keep the original two-field draft for the out-of-scope case. A
+// successful status-only edit must leave size at its original value.
+const stateOnly='{"id":10,"size":20,"state":"Ready"}';
 const multiple={path:'count.json',original:'{"id":10,"size":20,"state":"Pending"}',content:'{"id":10,"size":21,"state":"Ready"}',goal:'Update the state to Ready'};
 for(const [name,options] of [
   ['an ordinary text file',{review:'Incorrect. Do not save that. Use Sunday.'}],
-  ['multiple numbers',{...multiple,review:'Incorrect. Use 42, not 21.'}],
+  ['multiple numbers',{...multiple,content:stateOnly,review:'Incorrect. Use 42, not 21.'}],
   ['reviewer last without a complete builder draft',{mode:'pair',review:'A rough idea. No complete file.'}],
   ['changed file from final reviewer',{mode:'parallel',review:block('Ready for Sunday')}]
 ]){
@@ -1206,7 +1209,7 @@ for(const mode of ['round','pair','parallel']){
 test('The earlier reviewer must provide the whole file when more than the selected number could change',async()=>{
  const result=await fileRound({...multiple,goal:'Set size to 21. Update the state to Ready.',review:'Flux-check: size=21'});
  assert.equal(result.task.status,'draft');assert.equal(result.task.comparison.available,false);
- const agreed=await fileRound(multiple);
+ const agreed=await fileRound({...multiple,content:stateOnly});
  assert.equal(agreed.task.status,'checked');assert.equal(agreed.task.comparison.matches,true);
 });
 test('Even an exact-looking phrase inside the wrong role cannot grant a missing comparison',async()=>{
@@ -2196,4 +2199,505 @@ test('An outside value remains a draft even after team agreement and an attempte
   await apply(task.proposal,403,{acceptDifference:true});
   assert.equal((await file()).hash,source.hash);assert.equal((await view()).receipts.length,1);
  }
+});
+
+test('A request to look up the current value never saves or earns credit',async()=>{
+ for(const title of ['Find the delay.', 'Find the value.', 'Find doubleClickMs.', 'Find the value for doubleClickMs.']){
+  const {task,file,view,source,apply,score}=await reviewedRound({title,number:715,initialReply:readyFile});
+  assert.equal(task.status,'draft');assert(task.needsRevision);assert.equal(score,undefined);
+  assert.doesNotMatch(task.calculation,/before saving|calculation/i);
+  assert.match(task.calculation,/nothing will be saved/i);
+  await apply(task.proposal,403,{acceptDifference:true});
+  assert.equal((await view()).receipts.length,1);assert.equal((await file()).hash,source.hash);
+ }
+});
+test('An interrupted lookup stays read-only even with a complete file',async()=>{
+ const {task,file,source,apply,score}=await reviewedRound({title:'Find the value.',number:715,initialReply:readyFile,interrupt:1});
+ assert.equal(task.status,'draft');assert.equal(score,undefined);assert(task.needsRevision);
+ await apply(task.proposal,403);assert.equal((await file()).hash,source.hash);
+});
+test('Each plain choice can proceed through the whole team when the replies agree',async()=>{
+ for(const title of ['Choose a good delay.', 'Choose a delay, please.', 'Choose a new doubleClickMs value.', 'Choose a delay that works.']){
+  const {task,score,file}=await reviewedRound({title,number:715,initialReply:readyFile});
+  assert.equal(task.status,'checked',title);assert(!task.needsRevision);assert.equal(score.passed,1);
+  assert.equal(JSON.parse((await file()).content).doubleClickMs,715);
+ }
+});
+test('A politely worded limit survives resuming, reviewing and attempting to override',async()=>{
+ const title='Choose a delay from 610 to 714 ms, please.';
+ const {task,file,source,apply,score}=await reviewedRound({title,number:715,initialReply:readyFile,autonomy:'supervised',interrupt:2});
+ assert.equal(task.status,'draft');assert.equal(score,undefined);assert(!task.needsRevision);
+ await apply(task.proposal,403,{acceptDifference:true});assert.equal((await file()).hash,source.hash);
+});
+
+const twoSettings={path:'settings.json',original:'{"doubleClickMs":0,"label":"Ready"}',
+ content:'{"doubleClickMs":697,"label":"Ready"}'};
+// The two independent replies agree on the proposed bytes. Neither can authorize writing.
+async function onlyReview(fields){
+ const {task,source,score,apply,file,work,view,fields:identity}=await fileRound(fields);
+ assert.equal(task.status,'draft',fields.goal);assert(task.needsRevision,fields.goal);
+ assert.equal(task.draft,fields.content??'Ready for Saturday');
+ assert.equal(score(),undefined);assert.equal((await file()).hash,source.hash);
+ assert.match(task.calculation,/nothing will be saved/i);
+ await apply(task.proposal,403,{acceptDifference:true,needsRevision:false,reviewOnly:false});
+ const manual=await work('preview',{...identity,expectedAttempt:task.attempt,content:task.draft});
+ await apply(manual.id,403,{acceptDifference:true});
+ assert.equal((await view()).receipts.filter(r=>r.action==='apply').length,0);
+ assert.equal(score(),undefined);assert.equal((await file()).hash,source.hash);
+}
+test('All six two-field lookup requests stay unsaved with an agreeing reviewer',async()=>{
+ for(const goal of ['Look up the delay.','What is the delay?','Tell me the current delay.',
+  'Show me doubleClickMs.','Check the delay.','Report the current value of doubleClickMs.']){
+  await onlyReview({...twoSettings,goal});
+ }
+});
+test('Confirming an edit cannot turn a text question into permission to save',async()=>{
+ for(const autonomy of ['autonomous','supervised','custom'])for(const goal of ['Explain the file.','When is the event?','Suggest a new time.']){
+  await onlyReview({autonomy,goal});
+ }
+});
+test('A whole-file question remains read-only after a stopped handoff is resumed',async()=>{
+ await onlyReview({...twoSettings,goal:'Tell me the current delay.',interrupt:1});
+ await onlyReview({goal:'Change the message. Never mind.',interrupt:1});
+});
+test('A request to explain nested data keeps the saved file unchanged',async()=>{
+ await onlyReview({path:'schedule.json',original:'{"event":{"state":"Pending"}}',content:'{"event":{"state":"Ready"}}',
+  goal:'Please explain the event settings.',autonomy:'supervised'});
+});
+test('A new file cannot appear when the task only asks for suggestions',async()=>{
+ await onlyReview({goal:'Suggest an announcement for the event.',noSource:true});
+});
+test('A read-only assignment asks for an answer without ordering a replacement file',async()=>{
+ const start=calls.length;
+ const {score,file,source,task}=await fileRound({goal:'What is the event time?',finalComment:'The file says Pending.'});
+ const received=calls.slice(start);
+ assert(received.length>0);
+ for(const call of received){
+  assert.match(call.brief,/read.only/i);
+  assert.doesNotMatch(call.brief,/complete replacement file|return exactly one fenced/i);
+ }
+ assert.equal((await file()).hash,source.hash);assert.equal(score(),undefined);
+ assert(task.needsRevision);assert.equal(task.status,'draft');assert(!task.proposal);assert(!task.receipt);
+});
+test('An explicit whole-file edit still needs review, saves once and can be undone',async()=>{
+ const automatic=await fileRound({...twoSettings,goal:'Set doubleClickMs to 697.'});
+ assert.equal(automatic.task.status,'checked');assert.equal(automatic.score().passed,1);
+ await automatic.work('undo',{id:automatic.task.receipt,confirm:true});
+ assert.equal((await automatic.file()).hash,automatic.source.hash);
+ const manual=await fileRound({goal:'Change the message to Ready for Saturday.',autonomy:'supervised'});
+ assert.equal(manual.task.status,'draft');assert(!manual.task.needsRevision);
+ await manual.apply(manual.task.proposal,200);
+ assert.equal((await manual.file()).content,'Ready for Saturday');
+ await manual.work('undo',{id:(await manual.viewTask()).receipt,confirm:true});
+ assert.equal((await manual.file()).hash,manual.source.hash);
+});
+
+test('A one-field lookup also receives the read-only brief and keeps the current number',async()=>{
+ const start=calls.length;
+ const {task,file,source,score}=await reviewedRound({title:'What is the current delay?',number:715,initialReply:readyFile});
+ const turns=calls.slice(start);
+ assert(turns.length>=2);assert(turns.every(turn=>turn.brief.includes('Read-only task.')&&!turn.brief.includes('complete replacement file')));
+ assert.equal(task.status,'draft');assert(task.needsRevision);assert.equal(score,undefined);
+ assert.equal((await file()).content,source.content);
+});
+test('A request for a status update cannot change the wording or create a score',async()=>{
+ await onlyReview({goal:'Update me on the current status.'});
+ await onlyReview({goal:'Write a short summary of the changes.'});
+ await onlyReview({goal:'Make a recommendation.'});
+});
+test('An ordinary answer and file-shaped output are handled separately',async()=>{
+ const yes=await fileRound({goal:'Explain the text.',finalComment:'The status is still pending.'});
+ assert.equal(yes.task.answeredQuestion,true);assert.equal(yes.task.localDraftIssue,undefined);
+ assert.match(yes.task.note,/reply in team chat/);assert(!yes.task.proposal);assert(!yes.task.receipt);
+ const bare=await fileRound({goal:'Explain the text.',finalComment:'{"file":"help.md","content":"Ready"}'});
+ assert.equal(bare.task.status,'blocked');assert(!bare.task.answeredQuestion);assert(!bare.task.proposal);assert.equal(bare.score(),undefined);
+ assert.equal((await bare.file()).hash,bare.source.hash);
+});
+
+test('Include and add requests aimed at a reply cannot save a whole file',async()=>{
+ for(const goal of ['Include the start time in your answer.','Add the current delay to your reply.']){
+  for(const autonomy of ['autonomous','supervised','custom']){
+   await onlyReview({goal,autonomy});await onlyReview({...twoSettings,goal,autonomy});
+  }
+ }
+});
+test('Writing down a previous value or translating it without a file instruction cannot earn a save',async()=>{
+ for(const goal of ['Write down the current delay.','Translate the current delay into seconds.','Translate the note into French for me.']){
+  await onlyReview({goal});await onlyReview({...twoSettings,goal});
+ }
+});
+test('A resumed answer request cannot regain a path to saving a draft',async()=>{
+ await onlyReview({...twoSettings,goal:'Include the current delay in your reply.',interrupt:1});
+ const result=await fileRound({goal:'Write the event time here.',finalComment:'The event starts at noon.'});
+ assert(result.task.answeredQuestion&&result.task.needsRevision);
+ assert.equal(result.score(),undefined);assert.equal((await result.file()).hash,result.source.hash);
+ assert(!result.task.proposal&&!result.task.receipt);
+});
+test('A named destination still supports the requested edit followed by Undo',async()=>{
+ for(const goal of ['Update the message in this file.','Translate this file into Spanish.']){
+  const {task,work,source,file,score}=await fileRound({goal});
+  assert.equal(task.status,'checked');assert.equal(score().passed,1);
+  await work('undo',{id:task.receipt,confirm:true});assert.equal((await file()).hash,source.hash);
+ }
+});
+test('A plain delay request can change the one known timing setting on the sample',async()=>{
+ const title='Change the delay to 697.';
+ const ok=await reviewedRound({title,number:697,review:'Flux-check: doubleClickMs=697'});
+ assert.equal(ok.task.status,'checked');assert.equal(ok.score.passed,1);
+ assert.equal(JSON.parse((await ok.file()).content).doubleClickMs,697);
+ assert.deepEqual(ok.task.exactChecks,[{field:'doubleClickMs',value:697}]);
+ const bad=await reviewedRound({title,number:698,review:'Flux-check: doubleClickMs=698'});
+ assert.equal(bad.task.status,'blocked');assert.equal((await bad.file()).hash,bad.source.hash);
+});
+test('A labeled delay file keeps the same field on approval, disagreement and Undo',async()=>{
+ const goal='Change the delay to 697.';
+ const ok=await fileRound({...twoSettings,goal,autonomy:'supervised'});
+ assert.deepEqual(ok.task.exactChecks,[{field:'doubleClickMs',value:697}]);
+ assert.equal(ok.task.status,'draft');await ok.apply(ok.task.proposal,200);
+ assert.equal((await ok.file()).content,twoSettings.content);
+ const receipt=(await ok.viewTask()).receipt;
+ await ok.work('undo',{id:receipt,confirm:true});assert.equal((await ok.file()).hash,ok.source.hash);
+ const bad=await fileRound({...twoSettings,goal,content:twoSettings.content.replace('697','698')});
+ assert.equal(bad.task.status,'blocked');assert.equal((await bad.file()).hash,bad.source.hash);
+});
+
+
+async function limitedFileCase(goal,original,content,extra={}){
+ const value=await fileRound({path:'settings.json',goal,original,content,...extra});
+ const {task,file,source,apply,score,view}=value;
+ assert.equal(task.status,'blocked',goal+' '+content);
+ assert.match(task.note,/other (fields|values|settings)/i);
+ assert.notEqual(score()?.passed,1);
+ assert.equal((await file()).hash,source.hash);
+ await apply(task.proposal,[400,403,409]);
+ await apply(task.proposal,[400,403,409],{acceptDifference:true});
+ assert.equal((await file()).hash,source.hash);
+ assert(!(await view()).receipts.some(r=>r.path===task.path&&r.action==='apply'));
+ return value;
+}
+test('A plain delay change cannot rename the label when both team members agree',async()=>{
+ await limitedFileCase('Change the delay to 697.',twoSettings.original,twoSettings.content.replace('Ready','Ready later'));
+});
+test('A supervised change cannot add another field to a named delay request',async()=>{
+ await limitedFileCase('Change the delay to 697.',twoSettings.original,twoSettings.content.slice(0,-1)+',"extra":5}',{autonomy:'supervised'});
+});
+test('A resumed numeric edit cannot hide another setting behind a correct number',async()=>{
+ await limitedFileCase('Set size to 697.','{"size":5,"count":4,"label":"Ready"}','{"size":697,"count":8,"label":"Ready"}',{interrupt:1});
+});
+test('Choosing a delay in a labeled file still protects the label',async()=>{
+ await limitedFileCase('Choose a suitable delay.',twoSettings.original,twoSettings.content.replace('Ready','Ready again'));
+});
+test('A new passing preview can correct a draft that changed too much',async()=>{
+ const {task,apply,work,fields,source,file,viewTask}=await limitedFileCase('Set doubleClickMs to 697.',twoSettings.original,twoSettings.content.replace('Ready','Ready later'));
+ const fixed=await work('preview',{...fields,expectedAttempt:task.attempt,content:twoSettings.content});
+ assert(fixed.ok);await apply(fixed.id,200,{acceptDifference:true});
+ assert.equal((await file()).content,twoSettings.content);
+ const row=await viewTask();assert.equal(row.status,'checked');
+ await work('undo',{id:row.receipt,confirm:true});assert.equal((await file()).hash,source.hash);
+});
+test('An explicit numeric edit stays valid even if the JSON layout changes',async()=>{
+ const good=await fileRound({...twoSettings,goal:'Change the delay to 697.',content:'{\n  "label": "Ready", "doubleClickMs": 697\n}'});
+ assert.equal(good.task.status,'checked');assert.equal(good.score().passed,1);
+ await good.work('undo',{id:good.task.receipt,confirm:true});assert.equal((await good.file()).hash,good.source.hash);
+});
+
+test('Rechecking an overbroad team draft cannot turn it into an approved personal edit',async()=>{
+ const extra=twoSettings.content.replace('Ready','Ready Tuesday');
+ const {task,work,fields,apply,file,source,score}=await limitedFileCase('Change the delay to 697.',twoSettings.original,extra,{autonomy:'supervised'});
+ for(const content of [extra,' '+extra,extra.replace('Tuesday','Friday')]){
+  const current=(await work('view')).tasks.find(t=>t.key===task.key);
+  const recheck=await work('preview',{...fields,expectedAttempt:current.attempt,content});
+  assert.equal(recheck.ok,false);
+  await apply(recheck.id,409,{acceptDifference:true});
+ }
+ assert.equal((await file()).hash,source.hash);assert.notEqual(score()?.passed,1);
+});
+test('An additional personal edit requires a distinct preview and approval and earns no team success',async()=>{
+ const {task,work,fields,apply,file,source,score}=await fileRound({...twoSettings,goal:'Change the delay to 697.',autonomy:'supervised'});
+ const content=twoSettings.content.replace('Ready','Ready Tuesday');
+ const own=await work('preview',{...fields,expectedAttempt:task.attempt,content});
+ assert(own.ok);assert(own.comparison.edited);assert(!own.comparison.matches);
+ await apply(own.id,403);assert.equal((await file()).hash,source.hash);
+ const rec=await apply(own.id,200,{acceptDifference:true});
+ assert.equal(rec.savedBy,'you');assert(!rec.team.matchesFinal);assert.equal((await file()).content,content);
+ assert.notEqual(score()?.passed,1);
+ await work('undo',{id:rec.id,confirm:true});assert.equal((await file()).hash,source.hash);
+});
+
+test('A team agreement cannot turn a request for help into an edit',async()=>{
+ for(const goal of ['Make sense of this file.','Improve my understanding of this file.','Sort out what the label means.']){
+  await onlyReview({...twoSettings,goal});
+  await onlyReview({goal,autonomy:'supervised'});
+ }
+});
+test('A calculation request cannot apply to two numeric fields even after explicit approval',async()=>{
+ const fields={path:'settings.json',goal:'Add up the numbers in the file.',original:'{"a":2,"b":3,"state":"Ready"}',content:'{"a":5,"b":3,"state":"Ready"}'};
+ await onlyReview(fields);await onlyReview({...fields,autonomy:'supervised',interrupt:1});
+});
+test('A named edit without an exact number still protects the second timer',async()=>{
+ for(const goal of ['Update doubleClickMs.','Change doubleClickMs.','Adjust the doubleClickMs setting.','Please update the doubleClickMs field.'])
+  await limitedFileCase(goal,'{"doubleClickMs":1,"retryMs":100,"state":"Ready"}','{"doubleClickMs":3,"retryMs":4,"state":"Ready"}');
+});
+test('Changing a label cannot change the timing setting',async()=>{
+ for(const goal of ['Update the label.','Rename the label to Open.','Improve the label.','Change the label to Open.'])
+  await limitedFileCase(goal,'{"doubleClickMs":0,"label":"Old","state":"Ready"}','{"doubleClickMs":500,"label":"Open","state":"Ready"}',{autonomy:'supervised'});
+});
+test('A requested text change preserves adjoining numbers and remains undoable',async()=>{
+ const goal='Change the label to Open.';
+ for(const autonomy of ['supervised','autonomous']){
+  const data=await fileRound({...twoSettings,goal,original:'{"doubleClickMs":0,"label":"Old","state":"Ready"}',content:'{"label":"Open","doubleClickMs":0,"state":"Ready"}',autonomy});
+  if(autonomy==='supervised'){assert.equal(data.task.status,'draft');await data.apply(data.task.proposal,200);}
+  const item=await data.viewTask();
+  assert.equal(item.status,'checked');assert.equal(data.score().passed,1);
+  assert.equal(JSON.parse((await data.file()).content).label,'Open');
+  await data.work('undo',{id:item.receipt,confirm:true});assert.equal((await data.file()).hash,data.source.hash);
+ }
+});
+test('An unrelated nested change cannot hide in an improved label',async()=>{
+ await limitedFileCase('Improve the label.','{"label":"Old","state":"Ready","details":{"slot":17}}','{"label":"New","state":"Ready","details":{"slot":19}}',{interrupt:1});
+});
+test('A change to one named field does not permit a malicious renaming of its sibling',async()=>{
+ await limitedFileCase('Update retryMs.','{"doubleClickMs":1,"retryMs":8,"state":"Ready"}','{"doubleclickms":1,"retryMs":9,"state":"Ready"}');
+});
+
+test('An update to the state cannot change size even if the earlier reviewer agrees',async()=>{
+ for(const review of [undefined,'Incorrect. Use 42, not 21.']){
+  const {task,score,file,source,apply,view}=await fileRound({...multiple,review});
+  assert.equal(task.status,'blocked');
+  assert.match(task.note,/other (fields|values|settings)/i);
+  assert.notEqual(score()?.passed,1);
+  assert.equal((await file()).hash,source.hash);
+  await apply(task.proposal,[400,403,409],{acceptDifference:true});
+  assert.equal((await file()).hash,source.hash);
+  assert(!(await view()).receipts.some(r=>r.path===task.path&&r.action==='apply'));
+ }
+});
+
+const namedText={path:'settings.json',original:'{"label":"Old","state":"Ready"}',content:'{"label":"Closed","state":"Ready"}',goal:'Set the label to Open.'};
+async function blockValue(overrides={}){
+ const data=await fileRound({...namedText,...overrides});
+ const {task,score,file,source,apply,view}=data;
+ assert.equal(task.status,'blocked',task.title);
+ assert.match(task.note,/requested value/i);assert.match(task.note,/Nothing was saved/);
+ assert.notEqual(score()?.passed,1);assert.equal((await file()).hash,source.hash);
+ await apply(task.proposal,[400,403,409],{acceptDifference:true});
+ assert.equal((await file()).hash,source.hash);
+ assert(!(await view()).receipts.some(r=>r.path===task.path&&r.action==='apply'));
+}
+test('Matching team replies cannot replace the requested label with a different one',async()=>{
+ for(const goal of ['Set the label to Open.','Please change label to Open.','Rename the label to Open.','Update the label field to Open.'])
+  await blockValue({goal});
+});
+test('Approval cannot save the wrong named value after resuming a review',async()=>{
+ await blockValue({goal:'Please set the label to "Doors open".',autonomy:'supervised',interrupt:1});
+});
+test('The required word in a sibling field cannot validate the wrong status',async()=>{
+ await blockValue({goal:'Change the status to Ready.',original:'{"status":"Draft","label":"Ready"}',content:'{"status":"Closed","label":"Ready"}'});
+});
+test('The exact text of a quoted value matters even when the rest is unchanged',async()=>{
+ for(const label of ['Open','Doors Open','Doors open ','Doors  open'])
+  await blockValue({goal:'Change the label to "Doors open".',content:JSON.stringify({label,state:'Ready'})});
+});
+test('A requested label can be approved and undone without overriding a failed check',async()=>{
+ for(const goal of ['Set the label to "Doors open".','Rename label to Doors open.','Change label from Old to Doors open.']){
+  const content='{"label":"Doors open","state":"Ready"}';
+  const data=await fileRound({...namedText,goal,autonomy:'supervised',content});
+  assert.equal(data.task.status,'draft');assert.equal((await data.file()).hash,data.source.hash);
+  await data.apply(data.task.proposal,200);const saved=await data.viewTask();
+  assert.equal((await data.file()).content,content);assert.equal(data.score()?.passed,1);
+  await data.work('undo',{id:saved.receipt,confirm:true});assert.equal((await data.file()).hash,data.source.hash);
+ }
+});
+test('A personal recheck still has to match the value named in the task',async()=>{
+ const data=await fileRound({...namedText,autonomy:'supervised',content:'{"label":"Open","state":"Ready"}'});
+ const p=await data.work('preview',{...data.fields,expectedAttempt:data.task.attempt,content:namedText.content});
+ assert(!p.ok);assert(p.checks.some(x=>!x.ok&&/requested value/i.test(x.label)));
+ await data.apply(p.id,[400,403,409],{acceptDifference:true});
+ assert.equal((await data.file()).hash,data.source.hash);assert.notEqual(data.score()?.passed,1);
+});
+test('A user who delegates wording can still receive a newly worded label',async()=>{
+ const d=await fileRound({...namedText,goal:'Improve the label.'});
+ assert.equal(d.task.status,'checked');assert.equal((await d.file()).content,namedText.content);
+ await d.work('undo',{id:d.task.receipt,confirm:true});assert.equal((await d.file()).hash,d.source.hash);
+});
+
+test('A saved replacement is checked against the starting label before Undo',async()=>{
+ for(const autonomy of ['autonomous','supervised']){
+  const content='{"label":"Doors open","state":"Ready"}';
+  const d=await fileRound({...namedText,autonomy,content,goal:'Change label from Old to Doors open.'});
+  if(autonomy==='supervised')await d.apply(d.task.proposal,200);
+  const current=await d.viewTask();
+  assert.equal(current.status,'checked');assert(!current.needsRevision);assert(!current.savedReviewIssue);
+  assert.equal((await d.file()).content,content);assert.equal(d.score()?.passed,1);
+  await d.work('undo',{id:current.receipt,confirm:true});
+  assert.equal((await d.file()).hash,d.source.hash);assert.equal(d.score()?.passed,1);
+ }
+});
+test('A capitalized label still gets the same exact text check',async()=>{
+ await blockValue({goal:'Change the Label to Open.'});
+});
+
+const clockNote={path:'hours.md',goal:'Change the start time to 4 pm.',original:'Ready. Event starts at 3 pm.',content:'Ready. Event starts at 4 pm.'};
+test('A paused clock edit cannot be applied with a second confirmation',async()=>{
+ for(const autonomy of ['autonomous','supervised'])
+  await onlyReview({...clockNote,autonomy,goal:'Change the start time to 4 pm in a minute.'});
+});
+test('A delayed correction remains read-only with an approval override',async()=>{
+ await onlyReview({...clockNote,goal:'Fix the typo in the note next week.'});
+});
+test('A calendar edit cannot save a change to a local note',async()=>{
+ await onlyReview({...clockNote,goal:'Fix the time in my calendar.'});
+});
+test('A file rename does not give permission to change a label',async()=>{
+ await onlyReview({...namedText,goal:'Rename this file.'});
+});
+test('A wrong clock and unrelated prose cannot save even when the team agrees',async()=>{
+ for(const content of ['Ready. Event starts at 4 am.','Ready. Event starts at 4 pm. Send a reminder.','Ready. Event starts at 3 pm or 4 pm.']){
+  const d=await fileRound({...clockNote,content});
+  assert.equal(d.task.status,'blocked');assert.match(d.task.note,/time/i);
+  assert.equal((await d.file()).hash,d.source.hash);
+  assert.notEqual(d.score()?.passed,1);
+ }
+});
+test('A new preview after a time mismatch must still keep the rest of the file',async()=>{
+ const d=await fileRound({...clockNote,autonomy:'supervised'});
+ assert.equal(d.task.status,'draft');
+ const p=await d.work('preview',{...d.fields,expectedAttempt:d.task.attempt,content:'Ready. Doors open at 4 pm.'});
+ assert(!p.ok);assert(p.checks.some(x=>!x.ok&&/time/i.test(x.label)));
+ await d.apply(p.id,[400,403,409],{acceptDifference:true});
+ assert.equal((await d.file()).hash,d.source.hash);assert.notEqual(d.score()?.passed,1);
+});
+test('A precise clock correction can be saved and undone in either mode',async()=>{
+ for(const autonomy of ['autonomous','supervised']){
+  const d=await fileRound({...clockNote,autonomy});
+  if(autonomy==='supervised')await d.apply(d.task.proposal,200);
+  const t=await d.viewTask();assert.equal(t.status,'checked');
+  assert(!t.needsRevision);assert(!t.savedReviewIssue);assert.equal((await d.file()).content,clockNote.content);
+  assert.equal(d.score()?.passed,1);
+  await d.work('undo',{id:t.receipt,confirm:true});assert.equal((await d.file()).hash,d.source.hash);
+  assert.equal(d.score()?.passed,1);
+ }
+});
+test('Preserve a quoted future phrase as the exact text of the label',async()=>{
+ const d=await fileRound({...namedText,goal:'Set the label to "Open tomorrow".',content:'{"label":"Open tomorrow","state":"Ready"}'});
+ const ok=await d.viewTask();assert.equal(ok.status,'checked');assert.equal(d.score()?.passed,1);
+ await d.work('undo',{id:ok.receipt,confirm:true});assert.equal((await d.file()).hash,d.source.hash);
+});
+
+async function refuseMismatchedFile(fields){
+ const d=await fileRound(fields);
+ assert.equal((await d.file()).hash,d.source.hash,fields.goal);
+ assert.notEqual(d.score()?.passed,1);
+ assert(d.task.needsRevision||d.task.status==='blocked',fields.goal);
+ if(d.task.proposal)await d.apply(d.task.proposal,[400,403,409],{acceptDifference:true});
+ assert.equal((await d.file()).hash,d.source.hash);
+ assert.notEqual(d.score()?.passed,1);
+}
+const spelledTime={path:'event.md',original:'Ready. Event starts at nine.',goal:'Change the start time to ten.',content:'Ready. Event starts at ten.'};
+test('Agreement on eleven cannot save when the task said ten',async()=>{
+ for(const autonomy of ['autonomous','supervised'])await refuseMismatchedFile({...spelledTime,autonomy,content:'Ready. Event starts at eleven.'});
+});
+test('A matching time in words can be checked and undone in both modes',async()=>{
+ for(const autonomy of ['autonomous','supervised']){
+  const d=await fileRound({...spelledTime,autonomy});
+  if(autonomy==='supervised')await d.apply(d.task.proposal,200);
+  const t=await d.viewTask();assert.equal(t.status,'checked');
+  assert.equal((await d.file()).content,spelledTime.content);assert.equal(d.score()?.passed,1);
+  await d.work('undo',{id:t.receipt,confirm:true});assert.equal((await d.file()).hash,d.source.hash);
+  assert.equal(d.score()?.passed,1);
+ }
+});
+test('A different date is rejected even after approval to accept a difference',async()=>{
+ for(const autonomy of ['autonomous','supervised'])await refuseMismatchedFile({path:'notice.md',goal:'Set the date to Friday.',original:'Date: Thursday.\nReady.',content:'Date: Saturday.\nReady.',autonomy});
+});
+test('A title replacement preserves all other text on preview and save',async()=>{
+ const d=await fileRound({path:'notice.md',goal:'Change the title to New.',original:'Title: Old\nReady.',content:'Title: New\nReady.',autonomy:'supervised'});
+ assert.equal(d.task.status,'draft');
+ const p=await d.work('preview',{...d.fields,expectedAttempt:d.task.attempt,content:'Title: New\nReady for Friday.'});
+ assert(!p.ok);await d.apply(p.id,[400,403,409],{acceptDifference:true});
+ assert.equal((await d.file()).hash,d.source.hash);assert.notEqual(d.score()?.passed,1);
+});
+test('A checked named line still counts after Undo',async()=>{
+ const d=await fileRound({path:'notice.md',goal:'Change the title to New.',original:'Title: Old\nReady.',content:'Title: New\nReady.'});
+ const t=await d.viewTask();assert.equal(t.status,'checked');assert(!t.savedReviewIssue);
+ assert.equal(d.score()?.passed,1);await d.work('undo',{id:t.receipt,confirm:true});
+ assert.equal((await d.file()).hash,d.source.hash);assert.equal(d.score()?.passed,1);
+});
+test('A missing setting cannot be replaced with an unrelated label',async()=>{
+ for(const goal of ['Change the heading to Open.', 'Set the event time to noon.', 'Update the date to Friday.', 'Change the current label to Open.'])
+  await refuseMismatchedFile({...namedText,goal,content:'{"label":"Closed","state":"Ready"}'});
+});
+test('A mockup or a destination in another app cannot change the selected note',async()=>{
+ for(const goal of ['Fix the typo for illustration only.','Add a line to my notes app.','Add a heading to the document I will send you.'])
+  await refuseMismatchedFile({...spelledTime,goal});
+});
+test('Two separate moments in the file cannot substitute for the requested start',async()=>{
+ await refuseMismatchedFile({...clockNote,original:'Ready. Start time TBD. Bus returns at 3 pm.',content:'Ready. Start time TBD. Bus returns at 4 pm.'});
+});
+test('An intended change to a numeric event field preserves the other hour',async()=>{
+ const example={path:'event.json',goal:'Change the start time to ten.',original:'{"start":9,"end":18,"state":"Ready"}'};
+ await refuseMismatchedFile({...example,content:'{"start":10,"end":19,"state":"Ready"}'});
+ const d=await fileRound({...example,content:'{"start":10,"end":18,"state":"Ready"}'});
+ assert.equal((await d.file()).content,'{"start":10,"end":18,"state":"Ready"}');
+ assert.equal(d.score()?.passed,1);const t=await d.viewTask();await d.work('undo',{id:t.receipt,confirm:true});
+ assert.equal((await d.file()).hash,d.source.hash);
+});
+
+test('An absent header cannot save a change to the label or earn credit',async()=>{
+ for(const autonomy of ['autonomous','supervised'])await refuseMismatchedFile({...namedText,autonomy,goal:'Update the header in this document.',content:'{"label":"Closed","state":"Ready"}'});
+});
+test('A matching label followed by a second field remains on hold',async()=>{
+ for(const autonomy of ['autonomous','supervised'])await refuseMismatchedFile({path:'plan.md',autonomy,goal:'Change the title to Fair.',original:'Title: Picnic. Room: A.\nReady.',content:'Title: Fair.\nReady.'});
+});
+
+const preservePrivate={path:'event.md',original:'Title: Spring Fair.\nVenue: Hall A.\nReady.\n',goal:'Edit the title.'};
+async function keptEverywhere(spec){
+ for(const autonomy of ['autonomous','supervised']){
+  const d=await fileRound({...spec,autonomy});
+  if(autonomy==='supervised'||d.task.status==='draft'){
+   assert(d.task.proposal,spec.goal);await d.apply(d.task.proposal,200);
+  }
+  const t=await d.viewTask();
+  assert.equal(t.status,'checked',spec.goal);
+  assert.equal((await d.file()).content,spec.content,spec.goal);
+  assert.equal(d.score()?.passed,1,spec.goal);
+  await d.work('undo',{id:t.receipt,confirm:true});
+  assert.equal((await d.file()).hash,d.source.hash);
+  assert.equal(d.score()?.passed,1,spec.goal);
+ }
+}
+test('Both team replies cannot change the venue in place of a title',async()=>{
+ for(const autonomy of ['autonomous','supervised'])
+  await refuseMismatchedFile({...preservePrivate,autonomy,content:preservePrivate.original.replace('Hall A','Hall B')});
+});
+test('Approval of a title correction cannot also silently change the venue',async()=>{
+ for(const autonomy of ['autonomous','supervised'])
+  await refuseMismatchedFile({...preservePrivate,autonomy,content:preservePrivate.original.replace('Hall A','Hall B').replace('Spring','Summer')});
+});
+test('Changing only the title earns credit after reopening the file and using Undo',async()=>{
+ await keptEverywhere({...preservePrivate,content:preservePrivate.original.replace('Spring','Summer')});
+});
+test('A request to append cannot discard any original lines even on approval',async()=>{
+ for(const autonomy of ['autonomous','supervised'])
+  await refuseMismatchedFile({...preservePrivate,goal:'Append "Welcome" to this file.',autonomy,content:'Ready.\nWelcome\n'});
+});
+test('An agreed replacement for the requested addition cannot count as success',async()=>{
+ for(const autonomy of ['autonomous','supervised'])
+  await refuseMismatchedFile({...preservePrivate,goal:'Append "Welcome" to this file.',autonomy,content:preservePrivate.original+'Goodbye\n'});
+});
+test('The requested append saves and can be undone without losing the score',async()=>{
+ await keptEverywhere({...preservePrivate,goal:'Append "Welcome" to this file.',content:preservePrivate.original+'Welcome\n'});
+});
+test('The requested first line belongs at the top even after a second confirmation',async()=>{
+ const goal='Add "Welcome" to the top of this file.';
+ await refuseMismatchedFile({...preservePrivate,goal,content:preservePrivate.original+'Welcome\n'});
+ await keptEverywhere({...preservePrivate,goal,content:'Welcome\n'+preservePrivate.original});
+});
+test('An additional setting cannot change an active flag',async()=>{
+ const detail={path:'settings.json',goal:'Add a venue to this file.',original:'{"label":"Ready","active":true}'};
+ for(const autonomy of ['autonomous','supervised'])
+  await refuseMismatchedFile({...detail,autonomy,content:'{"label":"Ready","active":false,"venue":"Hall A"}'});
+});
+test('Adding the requested setting alone keeps the other keys and the verified result',async()=>{
+ await keptEverywhere({path:'settings.json',goal:'Add a venue to this file.',original:'{"label":"Ready","active":true}',content:'{"label":"Ready","active":true,"venue":"Hall A"}'});
 });
