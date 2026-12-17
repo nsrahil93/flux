@@ -6,10 +6,35 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const dataDir = path.resolve(process.env.HARNESS_DATA_DIR || path.join(root, 'data'));
+// Preview continuity (round 79): this preview copy keeps all of its
+// data inside its own folder and can never open build 55's live workspace
+// (the installed Flux data folder). Checked on the resolved path and,
+// where they exist, on its real path and every parent's, before any folder
+// or database is created.
+export function previewDataRefusal(dir, home = process.env.HOME || '') {
+  const live = path.resolve(home, 'Library', 'Application Support', 'FluxM1');
+  const under = (p, q) => { const r = path.relative(q, p); return r === '' || (!!r && !r.startsWith('..') && !path.isAbsolute(r)); };
+  const names = [path.resolve(dir)];
+  for (let p = path.resolve(dir); ; p = path.dirname(p)) {
+    try { names.push(fs.realpathSync(p)); } catch {}
+    if (path.dirname(p) === p) break;
+  }
+  const liveReal = (() => { try { return fs.realpathSync(live); } catch { return live; } })();
+  if (names.some(n => under(n, live) || under(n, liveReal))) return 'This preview never opens the installed Flux data folder (' + live + ').';
+  return null;
+}
+// Both the HOME variable and the account's own home folder are checked.
+// The preview's launchers (launch.py, start.mjs) default to folders inside
+// this copy; tests may still name their own scratch folders.
+{
+  const refusal = previewDataRefusal(dataDir) || previewDataRefusal(dataDir, os.homedir());
+  if (refusal) throw new Error(refusal);
+}
 fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
 export const db = new DatabaseSync(path.join(dataDir, 'harness.db'));
@@ -48,6 +73,9 @@ CREATE TABLE IF NOT EXISTS facts (
 );
 CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, text TEXT, created INTEGER
+);
+CREATE TABLE IF NOT EXISTS project_briefs (
+  project_id INTEGER PRIMARY KEY, corrections TEXT, decisions TEXT, scope TEXT, updated INTEGER
 );
 CREATE TABLE IF NOT EXISTS decision_receipts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, decision_id INTEGER, question TEXT, context TEXT,

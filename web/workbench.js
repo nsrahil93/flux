@@ -58,10 +58,15 @@ export function changeText(r){
  }
  return Number.isSafeInteger(ch.line)&&ch.line>0?'First change on line '+ch.line:'';
 }
+// Round 79 r7: a saved file that no longer parses, or that Flux cannot
+// confirm, is not a permission problem. Only what is certain is called not
+// valid; YAML that Flux cannot check and a record it cannot verify are
+// "not confirmed".
+const savedFileLabel=kind=>['json-invalid','yaml-broken'].includes(kind)?'Saved file not valid':'Saved file not confirmed';
 export function teamText(r){
  const t=r?.team,c=r?.comparison,manual=r?.savedBy==='you';
  if(!t||!r.after||t.after!==r.after)return '';
- if(t.filePermissionIssue)return 'Permission unconfirmed · This save does not guide team selection.';
+ if(t.filePermissionIssue)return (t.savedStructure?savedFileLabel(t.savedStructure):'Permission unconfirmed')+' · This save does not guide team selection.';
  if(t.numberUnverified)return 'Calculation unverified · This result does not guide team selection.';
  if(t.unconfirmed)return 'Earlier author unverified · This result does not guide team selection.';
  const name=a=>a?.provider==='codex'?'Codex':a?.provider==='claude'?'Claude':
@@ -154,7 +159,7 @@ export function reviewLabel(review,comparison,completed=false,task){
  if(!completed&&!task?.receipt&&task?.needsRevision)return 'Review only';
  if(!completed&&!task?.receipt&&failedRequirement(task)&&comparison?.matches)return 'Request check failed';
  if(!review)return '';
- if(review.filePermissionIssue)return 'Permission unconfirmed';
+ if(review.filePermissionIssue)return review.savedStructure?savedFileLabel(review.savedStructure):'Permission unconfirmed';
  if(review.numberUnverified)return 'Calculation unverified';
  if(review.changed)return 'Review changed';
  if(review.personalOnly)return 'Personal review only';

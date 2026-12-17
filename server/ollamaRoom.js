@@ -183,8 +183,12 @@ export async function loadedMemory(signal){
 }
 // Setup samples and project turns share one runtime on this computer.
 let working=false;
+// Round 79 r6: a refusal because another local task holds the runtime is
+// marked, so a caller can wait and never blames the model for it.
+const busy=message=>Object.assign(new LocalError(message),{busy:true});
+export const localBusy=()=>working;
 export async function localTurn(request) {
-  if(working) refuse('Wait for the local model to finish before starting another turn.');
+  if(working) throw busy('Wait for the local model to finish before starting another turn.');
   working=true;
   try {
     const measure=request.measureMemory===true;
@@ -273,7 +277,7 @@ export {validName as validLocalModelName};
 export async function downloadLocalModel({tag,sizeGB,signal,recheck,update,validateTime}){
   if(!downloadable(tag,sizeGB)||!signal||typeof recheck!=='function'||typeof update!=='function')
     refuse('Review an available model before downloading.');
-  if(working)refuse('Wait for the active local work to finish.');
+  if(working)throw busy('Wait for the active local work to finish.');
   working=true;
   try{
     check(signal);

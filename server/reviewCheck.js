@@ -2,12 +2,14 @@
 // a task, select a file, or replace a requirement supplied by its owner.
 import {createHash} from 'node:crypto';
 import {distinctMembers} from './reviewPolicy.js';
+import {readDays,readTimes,plainDateFile,strictDateFile,scopedEdit,additionRequirement,outsideFile,placedAddition,additionIntent,changeRequirement,additionSpec,memberSlot,statedValues,carriesMore,plainStated,numberOnlyRequirement,dropsDetail,spellingRequirement,plainNote,textField} from './editScope.js';
 
 const privatePath=/(?:\b[a-z]:[\\/]|\\\\[^\\/\s]+[\\/]|(?:^|[^\w.:])\/(?:Users|home|root|private|var|tmp|etc)\/)[^\\/\s]/i;
 export const privateContent=s=>privatePath.test(s)||/(?:^|[^\w])(?:sk-[\w-]{20,}|ghp_[a-zA-Z0-9]{24,})|BEGIN [A-Z ]*PRIVATE KEY|(?:^|[^\w])AGENTS\.md\b|<system-reminder>/.test(s);
 
 const fieldName=/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 const hash=text=>createHash('sha256').update(text).digest('hex');
+const hashText=hash;
 const validKey=s=>fieldName.test(s)&&!['__proto__','prototype','constructor'].includes(s);
 
 function readNumbers(text){
@@ -226,10 +228,14 @@ export function reviewTarget(path,source,goals=[],title=''){
 
 // A match between two replies confirms their agreement only. The user's
 // original instructions decide whether this single value may be changed.
+function sampleFix(path,title,field){
+  const words=title.trim().replace(/^\[AI-typed: (?:Claude|Codex)\]\s+/,'').replace(/[ \t]+/g,' ');
+  return path==='registration.json'&&field==='doubleClickMs'&&
+     /^(?:fix|prevent|stop) accidental double[ -](?:clicks|submissions)\. (?:let people register again deliberately|(?:keep|allow) a deliberate second entry after (?:2|two) seconds)[.!]?$/i.test(words);
+}
 function delegatedNumber(path,title,field){
   const words=title.trim().replace(/^\[AI-typed: (?:Claude|Codex)\]\s+/,'').replace(/[ \t]+/g,' ');
-  if(path==='registration.json'&&field==='doubleClickMs'&&
-     /^(?:fix|prevent|stop) accidental double[ -](?:clicks|submissions)\. (?:let people register again deliberately|(?:keep|allow) a deliberate second entry after (?:2|two) seconds)[.!]?$/i.test(words))return true;
+  if(sampleFix(path,title,field))return true;
   // "Find the value" asks for a lookup. "Find an ordinary value"
   // delegates a new choice. A named field must still match exactly.
   if(/^(?:please )?find an? (?:ordinary|appropriate|suitable|sensible|reasonable|better|new|working|safe|valid|good) (?:value|number)[.!]?$/i.test(words))return true;
@@ -370,7 +376,7 @@ function clockInstruction(task,source,order){
   return structuredHour(source,role,value,prior);
  }
  if(!/\.(?:md|txt|markdown)$/i.test(task.path))return missingTime();
- if(/\b\d{1,2}:\d\d[:.]\d|\b\d{1,2}\s*[ap]\.m\b|\bo[’']clock\b/i.test(source))return missingTime();
+ if(/\b\d{1,2}:\d\d[:.]\d|\b\d{1,2}\s*[ap]\.m\b|\bo[’']clock\b|\b\d{1,2}\.\d\d\s*(?:[ap]\.?m\b|h\b)/i.test(source))return missingTime();
  const hits=[...source.matchAll(clockInText)];
  if(hits.length>1||prior!==null&&(!hits.length||prior.toLowerCase()!==hits[0][0].toLowerCase()))return missingTime();
  if(!hits.length){
@@ -469,10 +475,12 @@ function lineInstruction(task,source,parts){
  const slots=[];
  for(const line of source.matchAll(/[^\n\r]+/gu)){
   const row=line[0];
-  const pair=/^([ \t]*(?:(event) )?([a-z]+)[ \t]*:[ \t]*)(.+?)((?:[.!])?[ \t]*)$/i.exec(row);
+  const pair=/^([ \t]*(?:(event) )?([a-z]+)[ \t]*:[ \t]*)(.+?)(\.?[ \t]*)$/i.exec(row);
   const heading=/^([ \t]{0,3}#[ \t]+)(.+?)([ \t]*)$/.exec(row);
+  // "# Walk #": the closing marks are part of the heading line. Held.
+  if(heading&&/[ \t]#+$/.test(heading[2])&&(key==='title'||key==='heading'))return unclearTarget();
   if(pair&&pair[3].toLowerCase()===key&&(!spec[1]||pair[2]))
-   slots.push([line.index+pair[1].length,pair[4]]);
+   slots.push([line.index+pair[1].length,pair[4],pair[5].trim()]);
   else if(heading&&(key==='title'||key==='heading')&&!spec[1])
    slots.push([line.index+heading[1].length,heading[2]]);
  }
@@ -480,13 +488,32 @@ function lineInstruction(task,source,parts){
  if(!slots.length&&(key==='message'||key==='text')&&/^[^:\r\n]+(?:\r?\n)?$/.test(source))
   slots.push([0,source.replace(/\r?\n$/,'')]);
  if(slots.length!==1)return unclearTarget();
- const [index,old]=slots[0];
+ const [index,old,stop]=slots[0];
+ // A value that goes on to the next line ("Bring towels for / the long walk
+ // home.") would be split by replacing its first line only.
+ const after=source.slice(index).split('\n')[1];
+ if(after&&!stop&&!/[.!?]$/.test(old)&&/^\s*\p{Ll}/u.test(after))return unclearTarget();
+ // Round 79 r7: a value that ends its own sentence on a line that already
+ // ends in a period would double it ("Bring water..").
+ // "Start: 7 p.m." ends in an abbreviation, not a sentence period.
+ if(stop&&/[A-Za-z]\.[A-Za-z]$|\b(?:jr|sr|dr|st|mr|mrs|ms|inc|ltd|co|etc|vs)$/i.test(old))return unclearTarget();
+ if(stop&&/[.!]$/.test(value)){
+  if(!value.endsWith(stop[0]))return unclearTarget();
+  value=value.slice(0,-1);
+ }
+ if(prior===null&&dropsDetail(old,value,key))return unclearTarget();
  // A second field or sentence on the same line is not part of a
  // replaceable label. A Markdown heading with a link also needs review.
  if(!old.trim()||prior!==null&&old!==prior||/[.!?]\s|[:;|]|[\[\]<>]/u.test(old))return unclearTarget();
+ // Round 79 r5: "Hill, bring water" holds a second detail. Replacing the
+ // whole value would drop it, so the request is held.
+ if(prior===null&&/,\s|[()&]| [-\u2013\u2014] /.test(old))return unclearTarget();
+ // Round 79 r7: "$10 per person" or "June 2 at 7 pm" holds more than a new
+ // amount or date would keep.
+ if(prior===null&&carriesMore(old,value))return unclearTarget();
  return singleReplacement('line',source,index,old,value);
 }
-const documentObject=/^(?:(?:a|an|the|this|its|my|our) )?(?:(?:current|private|existing|selected|sample|new) )?(?:file|document|record|note|page|settings|configuration|code|script|form|project|contents? of (?:this|the) (?:file|document|note))$/i;
+const documentObject=/^(?:(?:a|an|the|this|its|my|our) )?(?:(?:current|private|existing|selected|sample|new|whole|entire) )?(?:file|document|record|note|page|settings|configuration|code|script|form|project|contents? of (?:this|the) (?:file|document|note))$/i;
 // A request for an existing element of a structured file cannot be
 // satisfied by substituting some other member of the object. Allow
 // implicit event terminology only for a single recognizable time key.
@@ -551,6 +578,407 @@ function explicitlyScoped(parts,task){
 // question. This second check decides whether it has a verifiable scope.
 // Use the same decision for draft, final save and every historical score.
 export function fileRequirement(task,source){
+ // Round 79 r13: "Set the host to Ana in this file."
+ // names this file as the destination; the value is "Ana".
+ // "... right away" or ", please" says when, not what.
+ if(typeof task?.title==='string'&&/^(?:set|change|update|correct|edit|modify) [^"“”]+ to [^"“”]+ (?:in (?:this|the) (?:file|note|record|document)|right away|, please)[.!]?$/i.test(task.title.trim().replace(/, please/i,' , please')))
+  task={...task,title:task.title.trim().replace(/(?: in (?:this|the) (?:file|note|record|document)| right away|, please)([.!]?)$/i,'$1')};
+ task=countedDatesTitle(task);
+ return freshDatesGate(teamContentGate(verifyOrHold(task,source,statedRequirement(task,source))),source,task);
+}
+// Round 79 r16d (CONTRACT p9-pass, Orchestrator): a counted date or time
+// request with no destination ("Add another date.") uses the one note the
+// step already names, at its end, exactly as "... to the end of this note".
+// Only for a Markdown or text note; it never widens which files can be
+// written. The same rule as R17's operationTitle, so the carry-forward
+// merges cleanly.
+function countedDatesTitle(task){
+ if(typeof task?.title!=='string'||typeof task?.path!=='string'||!/\.(?:md|markdown|txt|text)$/i.test(task.path))return task;
+ const t=task.title.trim();
+ // Round 79 r16e: only the fresh class; plain "Add a
+ // date." keeps exactly the candidate-r16c behaviour.
+ if(/^(?:add|append) [a-z0-9 ]{1,40} (?:dates?|times?)[.!]?$/i.test(t)&&!/ (?:to|at|in|into|on|onto|of|for|from|after|before|under|above) /i.test(t)&&freshClassWords.test(t))
+  return {...task,title:t.replace(/([.!]?)$/,' to the end of this note$1')};
+ return task;
+}
+const freshClassWords=/\b(?:new|another|more|different|distinct|further|separate|extra|additional|other)\b/i;
+// Round 79 r16: a new date or time
+// ("another date", "two new dates", "one more time") must differ from every
+// day and time the file already names. When the file has date-like or
+// time-like text that cannot be read as definite days or times, that cannot
+// be checked, so the request is held with a question; nothing is saved.
+function freshDatesGate(r,source,task){
+ const units=r?.spec?.units;
+ if(!r||r.unclear||!Array.isArray(units))return r;
+ const fresh=kind=>units.some(u=>u.t==='kind'&&u.kind===kind&&u.fresh);
+ // Round 79 r16d: the request class is read from
+ // the request's own words too, so a JSON member ("Add another date to this
+ // file.") is in it. The whole class saves only on a strict note
+ // (editScope.js strictDateFile); JSON, YAML and CSV files always hold.
+ const freshWords=/\b(?:new|another|more|different|distinct|further|separate|extra|additional|other)\b/i.test(String(task?.title??''));
+ const dated=units.some(u=>(u.t==='kind'||u.t==='pairKind'||u.t==='slot')&&(u.kind==='date'||u.kind==='time'));
+ if((fresh('date')||fresh('time')||freshWords&&dated)&&(r.spec.json||String(source).trim()&&!strictDateFile(source,task?.path).ok))return held('unreadable-dates');
+ if(fresh('date')&&readDays(source).unresolved||fresh('time')&&readTimes(source).unresolved)return held('unreadable-dates');
+ // Round 79 r16b: the allowlist (editScope.js plainDateFile).
+ if((fresh('date')||fresh('time'))&&!plainDateFile(source).ok)return held('unreadable-dates');
+ return r;
+}
+// Round 79 r11: content the team chooses (a line,
+// a bullet, a greeting, a value the request does not state) saves only in
+// these operations, each with a strict check of its own and a provable
+// target: one named part of one existing label line or heading, or the
+// time in the start line (op part); one new member for a bare slot in a
+// record, typed by its name (spec slot); one greeting line at the top; one
+// closing line at the end. Every other request that needs team-chosen
+// content is held: the draft is shown with a question, nothing is written
+// and nothing is credited, on every save path.
+const teamUnits=new Set(['plain','slot','kind','pairKind','elems','counted']);
+function teamContentGate(r){
+ if(!r||r.kind!=='scope'||r.unclear)return r;
+ const units=r.spec?.units;
+ if(!Array.isArray(units)||!units.some(u=>teamUnits.has(u.t)))return r;
+ if(units.length===1){
+  const u=units[0];
+  if(u.t==='plain'&&u.greeting&&u.n===1&&u.place==='start')return r;
+  if(u.t==='plain'&&!u.greeting&&!u.bullets&&u.n===1&&u.place==='end')return r;
+  if(r.spec.json&&(u.t==='slot'||u.t==='pairKind'))return r;
+  // Round 79 r13: one team-written line with no stated place
+  // is held again.
+ }
+ // Round 79 r12, kept in r13: date or time lines in a note. Each new line
+ // is exactly one real date or clock time (optionally "Date: "), and it
+ // stands on a provable line boundary (editScope.js, lineBoundary).
+ // Round 79 r13: team-invented list items and table rows are
+ // held again.
+ if(units.every(u=>u.t==='kind'&&(u.kind==='date'||u.kind==='time')&&(u.place==='end'||u.place==='any'))&&!r.spec.json)return r;
+ return held('team-content');
+}
+// Round 79 r6: verify or hold. An edit to an existing file is saved only
+// when its whole result can be checked mechanically. A typed number plan, an
+// exact replacement, a checked change and one named part each have such a
+// check. An addition needs a spec of exactly what may be added. A request
+// with no result check at all is held: shown as a draft, never saved, even
+// with approval. Holding a valid edit is acceptable. A wrong save is not.
+const additionOps=['keep','keepJson','addEnd','addEndMany','addStart','insertOne','insert','include','append','prepend','member'];
+// Round 79 r7: every hold says why and what to ask the user for.
+const askFor={
+ 'no-result-check':'Say exactly what should change: quote the new text, or name one line or field and give its new value.',
+ 'unverifiable':'State the exact text or value to add or change.',
+ 'format':'This line would not fit the file\'s format. Give it as the file writes its entries.',
+ 'unreadable-dates':'Which days and times does this file already have? Some of its dates or times cannot be read for certain, so a new one cannot be checked against them. Write them as, for example, June 3, 2030 and 1 pm, then ask again.',
+ 'ambiguous-period':'Say whether the final period belongs to the value: put the value in quotes, for example: Change the host to "Pia J.".',
+ 'team-content':'Flux cannot check content the team would choose here. Give the exact text or value, for example: Append "Bring water" to this note.'
+};
+const askValue=name=>'Give the new value, for example: Change the '+(name||'value')+' to "...".';
+const held=(why,name)=>({kind:'target',field:null,unclear:true,why,ask:why==='free-value'?askValue(name):askFor[why]});
+const unverifiable=()=>held('unverifiable');
+// The field, line or part a request names, for the question only.
+function namedPart(task,source){
+ const order=originalOrder(task.title);
+ const target=typeof source==='string'?settingInstruction(task.path,source,order):null;
+ if(target?.field)return target.field;
+ const tail=order.slice(order.toLowerCase().lastIndexOf(' the ')+1).replace(/^the /i,'')
+  .replace(/ (?:in|of) (?:this|the) (?:file|note|document|record)$/i,'').replace(/ (?:shorter|clearer|longer|simpler|better|nicer|more concise|setting|field|value)$/i,'')
+  .replace(/[^a-z0-9 ]/gi,'').trim().toLowerCase();
+ return tail&&tail.split(' ').length<=3&&tail.length<=40?tail:null;
+}
+// One named field, line or slot whose new value the request does not state.
+function freeValue(task,source){
+ const order=originalOrder(task.title);
+ if(/^(?:please )?(?:choose|select|pick|decide on) /i.test(order))return true;
+ const target=settingInstruction(task.path,source,order);
+ if(target&&!target.ambiguous)return true;
+ if(eventField(task,source)?.field)return true;
+ const parts=editParts(order);
+ return !!parts&&/^(?:a |the )?(?:revised |corrected )?status(?: change)?(?: value)?$/i.test(parts.body.replace(/^(?:a|an|the|this|my|our|its) /i,''));
+}
+// Round 79 r7: a stated value is saved only for a request that plainly sets
+// it: "Set/Change/Update/Correct/Edit/Modify X to V" or "Replace X with V".
+// An unquoted V is a plain value. "Rename host to guide", "Shorten the title
+// to two words", "Format title as a heading" and "Change the host to Ana
+// right away" say something else or something more, so they are held.
+function plainSet(task){
+ const parts=editParts(originalOrder(task.title));
+ if(!parts)return false;
+ // The request's last "!" may belong to an unquoted value.
+ if(/!\s*$/.test(task.title)&&!/["'”’]\s*[.!]?\s*$/.test(task.title))return false;
+ // "Set/Change/Update/Correct/Edit/Modify [the] NAME [from A] to V", where
+ // NAME is one to three plain words. "Change the title into ...", "Update
+ // the description with ...", "Rename ..." and "Replace the host with ..."
+ // say something else.
+ if(!/^(?:set|change|update|correct|edit|modify)$/.test(parts.verb))return false;
+ const m=/^(?:(?:the|its|this|my|our) )?(?:(?:current|existing) )?((?!from\b)[a-z][a-z0-9_-]*(?: (?!from\b|to\b)[a-z][a-z0-9_-]*){0,2})(?: from (?:"[^"]*"|'[^']*'|“[^”]*”|[^ ]+(?: [^ ]+){0,3}))? (?:to|=) (.+)$/i.exec(parts.body.replace(/ ?= ?/,' = '));
+ if(!m||/\b(?:into|as|with|for|something|someone)\b/i.test(m[1])||/\S (?:key|line|label|name)$/i.test(m[1]))return false;
+ // Round 79 r13: unambiguous literal values. A
+ // destination that names this file ("in this file", "in this note") is
+ // not part of the value. true or false is a literal. A status field takes
+ // one plain status word ("done").
+ const value=m[2].trim().replace(/ in (?:this|the) (?:file|note|record|document)$/i,'');
+ if(/^(?:true|false)$/.test(value))return true;
+ if(/^(?:status|state)$/i.test(m[1])&&/^(?:pending|queued|draft|waiting|blocked|open|closed|done|ready|complete|completed|todo|active|inactive|paused|cancelled|canceled|approved|rejected|planned|scheduled|started|finished|archived)$/i.test(value))return true;
+ return /^(?:"[^"]*"|'[^']*'|“[^”]*”)$/u.test(value)||plainStated(value,textField(m[1]));
+}
+const newFileWords='(?:file|note|notes|document|doc|page|list|checklist|draft|readme|memo|letter|message|record|agenda|outline|summary|plan|schedule|post|email|reply|script|form|sheet|table|log|guide|faq|invitation|announcement|sign|poster|flyer|label|card|recipe|story|poem|report|brief|template|settings|config|configuration)';
+function createsFile(task){
+ const parts=editParts(originalOrder(task.title));
+ return !!parts&&/^(?:create|write|draft|make|start|prepare|compose|generate|add|begin|set up)$/.test(parts.verb)&&
+  new RegExp('^(?:a|an|the|this|my|our|some) (?:[a-z-]+ ){0,3}'+newFileWords+'\\b','i').test(parts.body);
+}
+// Round 79 r13: a stated value that ends in an initial
+// or an abbreviation before the request's final period ("Pia J.", "Hall B.",
+// "Ana Jr.", "7 p.m.") may or may not keep that period. Held, with the
+// question. A quoted value stays exact.
+const ambiguousPeriod=/(?:\b[A-Z]|\b(?:Jr|Sr|St|Dr|Mr|Mrs|Ms|Mt|Prof|Co|Inc|Ltd|Corp|Ave|Rd|Blvd|No|Nos|Vol|Dept|Univ|Bros|etc|vs|approx|a\.m|p\.m))\.$/;
+function verifyOrHold(task,source,req){
+ if(typeof task?.title!=='string'||typeof task?.path!=='string')return req;
+ if(req?.unclear)return req;
+ if(req!=null&&!/["“”]/.test(task.title)&&ambiguousPeriod.test(task.title.trim().replace(/^\[AI-typed: (?:Codex|Claude)\]\s+/,'')))return held('ambiguous-period');
+ // A new file has no original to compare with. A value the request states
+ // for it cannot be checked, so that request is held.
+ if(typeof source!=='string'){
+  if(req!=null||!wholeFileEdit(task,source,[]))return req;
+  if(statesValue(task))return unverifiable();
+  // Round 79 r7 (decided Dec 16): a new file is saved when the request
+  // plainly asks for one ("Create this file.", "Write a welcome note.").
+  // A request to change a file that does not exist ("Rewrite this file.",
+  // "Fix the typos.") has nothing to work on and is held.
+  return createsFile(task)?req:held('no-result-check');
+ }
+ const goals=exactGoals(task.path,task.title,source);
+ const plan=numericPlan(task,source,goals);
+ // "Add a margin" to one number is arithmetic with its own typed plan.
+ // Round 79 r7: whatever number it arrives at, nothing else in the record
+ // may change, even when a person accepts a difference.
+ if(['increase','minimum'].includes(plan?.kind)&&req==null&&typeof plan.target?.field==='string')return numberOnlyRequirement(source,plan.target.field)??req;
+ if(['increase','minimum','clarify'].includes(plan?.kind))return req;
+ const intent=additionIntent(task.title);
+ const adds=!!intent&&!intent.arithmetic&&!outsideFile(task.title)||req?.also!=null||req?.kind==='scope'&&additionOps.includes(req.op);
+ if(adds){
+  const spec=req?.kind==='scope'?additionSpec(task.path,task.title,source):null;
+  if(spec?.hold)return held(spec.hold);
+  if(spec)return {...req,spec};
+  return build77Addition(task,source)??unverifiable();
+ }
+ // A stated number for one setting has its own typed check. A free number
+ // is held by the plan itself (numericPlan, needsRevision). Round 79 r7: the
+ // rest of the record keeps its exact spelling, also on approval.
+ // "The required limit is 21." is a statement, not a request to set it.
+ if(goals.length&&/^the\b/i.test(originalOrder(task.title)))return held('unverifiable');
+ if(goals.length&&req==null&&/\.json$/i.test(task.path)&&/\\u/.test(source))return held('unverifiable');
+ if(goals.length||plan)return req;
+ // Round 79 r7, rule 2: one named part with no stated value ("Edit the
+ // title", "Tweak the host", "Update the start time"). Flux could check
+ // that only that part changed, not the value. Held: ask for the value.
+ // Round 79 r9: one named part saves under the part check,
+ // unless the part is the whole note ("Update the message." on "Closed for
+ // Pia"): that is a rewrite of the whole file without saying so, the
+ // Closed-to-Open reversal. Held: ask for the value.
+ if(req?.kind==='scope'&&req.op==='part'&&typeof source==='string'&&source.slice(0,req.start).trim()===''&&source.slice(req.end).trim().replace(/^[.!]$/,'')==='')
+  return held('free-value',namedPart(task,source));
+ // Rule 3: a time is saved as the request spells it. A written hour ("ten")
+ // would be saved as a number, so it is held.
+ if(req?.kind==='hour')return held('unverifiable');
+ // A note is checked line by line, so its lines must mean what they look
+ // like: no fenced or indented blocks, tables, quotes, HTML, front matter,
+ // wrapped values or line-break marks (plainNote in editScope.js).
+ if(req&&!req.unclear&&/\.(?:md|markdown|txt)$/i.test(task.path)&&!plainNote(source))return held('format');
+ if(req&&(req.kind==='line'||req.kind===undefined&&typeof req.field==='string'&&Object.hasOwn(req,'value'))&&!plainSet(task))return held('unverifiable');
+ // A status is one of a few words. "Something else" or "whatever Pia says" is not one.
+ if(req?.kind==='status'&&!(typeof req.value==='string'&&plainStated(req.value,true)))return held('unverifiable');
+ // A quoted "Replace A with B" is a text replacement, never a setting.
+ if(req&&req.kind!=='scope'&&/^(?:replace|change) ["“']/i.test(originalOrder(task.title)))return changeRequirement(task.path,task.title,source)??held('unverifiable');
+ if(req?.kind==='status'&&req.also==null){
+  if(/\\u/.test(source))return held('unverifiable');
+  const also=spellingRequirement(source,'state',req.value);
+  if(also)return {...req,also};
+ }
+ // A stated text for one setting replaces the whole value. If the value now
+ // carries a second detail ("7 pm (doors 6 pm)") that would be lost, hold.
+ if(req&&req.kind===undefined&&typeof req.field==='string'&&['string','boolean'].includes(typeof req.value)){
+  let data;
+  try{data=JSON.parse(source)}catch{}
+  if(data&&typeof data==='object'&&(carriesMore(data[req.field],req.value)||dropsDetail(data[req.field],req.value,req.field)))return unverifiable();
+  // The rest of the record keeps its exact spelling: the stated-change
+  // check travels with this requirement where it can read the request.
+  if(data&&typeof data==='object'&&req.also==null){
+   if(/\\u/.test(source))return unverifiable();
+   const also=spellingRequirement(source,req.field,req.value);
+   if(also)return {...req,also};
+  }
+ }
+ // Round 79 r7, rules 1 and 2: no result check at all. A rewrite of the
+ // document ("Rewrite this file", "Fix the typos", "Translate ...") or a
+ // free value for one field ("Update limit.", "Improve the label") is
+ // never saved, in either mode, even with approval. The draft is shown and
+ // Flux asks for what is missing.
+ // Round 79 r9 (restoring Build 77 where target and operation are
+ // unambiguous): a free value for one field ("Update limit.", "Improve the
+ // label") stays held. A rewrite saves under the team's own checks and
+ // normal review only when the request names the whole document ("Rewrite
+ // this document.", "Rewrite the whole file."); "Rewrite this file." and
+ // "Rewrite this note." stay held. "Mark as ready" on a one-line note sets
+ // that line to the word it names.
+ if(req==null&&wholeFileEdit(task,source,goals)){
+  if(freeValue(task,source))return held('free-value',namedPart(task,source));
+  const mark=markAs(task,source);
+  if(mark)return mark;
+  if(!wholeDocumentScope(task))return held('no-result-check');
+  // Round 79 r11: a whole-document rewrite saves under normal review and a
+  // check that it invents no facts (editScope.js, op rewrite).
+  // Round 79 r12: the rewrite stays checkable here, so the
+  // requirement still accepts a faithful rewrite (Build 77, tests77.py line
+  // 129), but the app never writes or credits one: the team chooses every
+  // word of it. needsRevision makes workbench.js hold it as a review-only
+  // draft with the question, in both modes and on every save path.
+  return {kind:'scope',field:null,original:hashText(source),op:'rewrite',needsRevision:true,why:'no-result-check',ask:askFor['no-result-check']};
+ }
+ return req;
+}
+// "Rewrite this document.", "Rewrite the whole document.", "Rewrite the
+// entire file." Nothing else in the request.
+function wholeDocumentScope(task){
+ return /^(?:rewrite|redo|redraft) (?:this|the) (?:document|whole (?:document|file|note)|entire (?:document|file|note))$|^rewrite (?:this|the) (?:whole|entire) (?:document|file|note)$/i.test(originalOrder(task.title));
+}
+// "Mark as ready" on a one-line note: the line becomes that word. The
+// result is one line whose text is the named word, in any letter case.
+// Round 79 r10: only where the note is that one status word
+// ("Pending"), so the word is the only thing that changes. "Pending - Pia",
+// "Pending (Pia)" or "Status: Pending" plus other lines hold more: held.
+// A one-line note with exactly one status word ("Status: Pending | Owner:
+// Pia") has that word replaced and every other byte kept. Anything else
+// (two lines, no status word, two status words) is held.
+// Round 79 r11: the target must be provable. It is the
+// value of the one "Status:" (or "State:") label in the file, or the one
+// line that is nothing but a status word. Only that value changes, to the
+// named word; every other byte stays. "New York", "Brave New World" or
+// "Previous status: Closed" are never the target. Anything else is held.
+const statusValue=/^(?:pending|queued|draft|waiting|blocked|open|closed|done|ready|complete|completed|todo|to do|in progress|in review|review|active|inactive|paused|on hold|cancelled|canceled|approved|rejected|new|planned|scheduled|started|finished|archived)$/i;
+const standaloneStatus=/^(?:pending|queued|draft|waiting|blocked|todo|to do|in progress|in review|on hold|paused)$/i;
+function markAs(task,source){
+ const m=/^mark (?:this |it )?as ([a-z]+)$/i.exec(originalOrder(task.title));
+ if(!m||!/\.(?:txt|md|markdown)$/i.test(task.path)||typeof source!=='string'||/\\u|[\u0000-\u0008]/.test(source))return null;
+ const targets=[];
+ const label=/(^|\|[ \t]*|;[ \t]*)(status|state)[ \t]*:[ \t]*([^|;\r\n]*?)[ \t]*(?=\||;|\r?\n|$)/gim;
+ for(const x of source.matchAll(label)){const at=x.index+x[0].indexOf(x[3],x[1].length+x[2].length+1);targets.push({at,old:x[3]})}
+ if(!targets.length){
+  let at=0;
+  // A line alone proves a status only with a word that is nothing else
+  // ("Pending", "Queued", "Draft"); "New", "Open" or "Closed" may be a
+  // name or a sign.
+  for(const line of source.split('\n')){const l=line.replace(/\r$/,'');if(standaloneStatus.test(l)&&l===l.trim())targets.push({at,old:l});at+=line.length+1}
+ }
+ if(targets.length!==1)return null;
+ const {at,old}=targets[0];
+ if(!statusValue.test(old)||old.toLowerCase()===m[1].toLowerCase())return null;
+ // Round 79 r13: the new word keeps the old word's casing convention.
+ const style=old===old.toUpperCase()&&/[A-Z]/.test(old)&&old.length>1?'upper':/^[A-Z]/.test(old)?'cap':'lower';
+ // Round 79 r13 (Orchestrator): when the task's required text states the
+ // word with its own casing ("contains: READY"), that casing is the one.
+ const stated=typeof task.contains==='string'&&task.contains.trim().toLowerCase()===m[1].toLowerCase()?task.contains.trim():null;
+ return {kind:'scope',field:null,original:hashText(source),op:'markAs',at,length:old.length,word:m[1].toLowerCase(),style,...(stated?{exact:stated}:{})};
+}
+// Build 77 restore (unapplied patch): the two additions Build 77 saved with
+// a result check of their own. A record gains one member named as the
+// request names it (or in the record's key style) with a plain text value,
+// and nothing else changes. A greeting is one new line at the top.
+function build77Addition(task,source){
+ const older=additionRequirement(task.path,task.title,source);
+ const topics=older?.values?.topics;
+ if(older?.kind!=='scope'||!Array.isArray(topics)||topics.length!==1)return null;
+ let spec=null;
+ // Only a bare slot: "Add a venue to this file.", "Add the venue to the
+ // record.", "Update the file to include a venue." Nothing else in the request.
+ const bare=/^(?:add|include|put|insert) (?:a|an|the) ([a-z][a-z -]{0,30}?) (?:to|in|into) (?:this|the) (?:file|record|document|settings)$|^update (?:this|the) (?:file|record|document) to include (?:a|an|the) ([a-z][a-z -]{0,30}?)$/i.exec(originalOrder(task.title));
+ const slot=bare?(bare[1]??bare[2]).toLowerCase():null;
+ if(/\.json$/i.test(task.path)&&slot&&slot===String(topics[0]).toLowerCase()&&!/^(?:greeting|line|sentence|note|detail|details)$/i.test(slot))spec=memberSlot(source,slot);
+ else if(/^greeting$/i.test(topics[0])&&/\.(?:md|markdown|txt)$/i.test(task.path)){
+  // Round 79 r10: a greeting is checked mechanically: one short line that
+  // opens with a greeting word, at the top, or at the end when the request
+  // says so. Any other place or wording is held.
+  const g=/^add a greeting(?: (?:to|at) (?:the )?(?:very )?(top|beginning|start|bottom|end)(?: of (?:this|the) (?:note|file|document))?| to (?:this|the) (?:note|file|document))?$/i.exec(originalOrder(task.title));
+  if(!g)return null;
+  const atEnd=/^(?:bottom|end)$/i.test(g[1]??'');
+  spec=additionSpec(task.path,atEnd?'Add one line at the end of this file.':'Add one line at the top of this file.',source);
+  // Round 79 r11: the names already in the file are the only names a
+  // greeting may use; a name the file does not have adds a fact.
+  const names=[...new Set(source.match(/\b[A-Z][a-z]{1,20}\b/g)??[])];
+  if(spec&&!spec.hold)spec={...spec,units:spec.units.map(u=>u.t==='plain'?{...u,greeting:true,names}:u)};
+ }
+ return spec&&!spec.hold?{kind:'scope',field:null,original:older.original,op:'spec',spec}:null;
+}
+function statesValue(task){
+ // A whole number the team may choose keeps its typed number rules.
+ if(/^(?:please )?(?:choose|select|pick|decide on) /i.test(originalOrder(task.title)))return false;
+ // "Update the note to mention the late bus" states content, not a topic.
+ if(/ to (?:also )?(?:mention|use|reflect|say|state|show|read|note|list|contain|have) /i.test(originalOrder(task.title)))return true;
+ const order=originalOrder(task.title);
+ // A number in words, and a purpose that states a fact ("to explain that
+ // tickets are cash only", "to cover ana as the host").
+ if(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|noon|midnight|midday|o'?clock|first|second|third|fourth|fifth)\b/i.test(order))return true;
+ if(/ to (?:also )?(?:explain|clarify|describe|summari[sz]e|cover|fix|correct|update)\b.*\b(?:that|why|how|is|are|was|were|as|not|no)\b/i.test(order))return true;
+ const said=statedValues(task.title.replace(task.path,' '));
+ return !!said&&['times','numbers','dates','quotes','words'].some(k=>said[k]?.length);
+}
+function statedRequirement(task,source){
+ const earlier=additionOrBase(task,source);
+ // Round 79 r5: a request that would otherwise be held may still state its
+ // target and value completely. Then it has one exact result check.
+ if(typeof source==='string'&&typeof task?.title==='string'&&(earlier==null||earlier.unclear)){
+  const goals=exactGoals(task.path,task.title,source);
+  if(!numericPlan(task,source,goals)&&(earlier?.unclear||!wholeFileEdit(task,source,goals))){
+   const change=checkedChange(task,source);
+   if(change)return change;
+  }
+ }
+ return earlier;
+}
+const changeOps=['exact','set','setJson'];
+function checkedChange(task,source){
+ const words=task.title.trim().replace(/^\[AI-typed: (?:Codex|Claude)\]\s+/,'');
+ if(!words||words!==words.normalize('NFKC')||/[\p{Cf}\u034f\ufe00-\ufe0f*\x60~]/u.test(words)||replyRequest(words))return null;
+ // "One hour later" is an amount, not a request to do the work later.
+ if(outsideFile(words.replace(/\b(hours?|minutes?|mins?) later(?=[.!]?$)/i,'$1'))||additionIntent(words))return null;
+ const order=originalOrder(task.title).replace(/\b(hours?|minutes?|mins?) later$/i,'$1');
+ // Round 79 r13: words inside a quoted literal are the
+ // value, not part of the request ("Set the host to "Ana or Bo"." has no
+ // second choice).
+ const outside=order.replace(/"[^"]*"|“[^”]*”/g,'"…"');
+ if(withheld(outside)||withdrawn.test(outside)||conditional.test(outside)||advice.test(outside)||
+    /[\r\n\u2028\u2029;?]|[.!](?:\s|$)/u.test(outside))return null;
+ // 'Replace "A" by "B"' says the same as 'Replace "A" with "B"'.
+ const title=/^replace ("[^"]+"|“[^”]+”) by ("[^"]+"|“[^”]+”)[.!]?$/i.test(words)?words.replace(/ by (?=["“])/i,' with '):task.title;
+ return changeRequirement(task.path,title,source);
+}
+function additionOrBase(task,source){
+ const base=baseRequirement(task,source);
+ // Round 79 r4: whatever the wording, an addition keeps every original
+ // line or value and only adds, with an exact stated count. It is attached
+ // to the requirement, so every preview, save, approval and score checks it.
+ const add=additionRequirement(task?.path,task?.title,source);
+ if(!add)return base;
+ // "Add a margin" or "add 5" to one number is arithmetic with its own typed plan.
+ if(typeof source==='string'&&['increase','minimum','clarify'].includes(numericPlan(task,source,exactGoals(task.path,task.title,source))?.kind))return base;
+ if(outsideFile(task.title))return base;
+ if(add.mixed)return unclearTarget();
+ if(base?.kind==='scope'&&base.op==='part')return unclearTarget();
+ // A placed addition is fully checkable: nothing existing may change and
+ // the count is exact. Without a place it stays held as before.
+ if(!base)return add;
+ if(base.unclear)return add.kind==='scope'&&placedAddition(task.title)?add:base;
+ // The general addition rule replaces the older wording-based one.
+ if(base.kind==='scope'&&['keep','keepJson'].includes(base.op))return add;
+ // Round 79 r5: "a line about tickets and a line about food" is two lines.
+ // Where the older wording rule counted differently, the exact count wins.
+ if(base.kind==='scope'&&add.kind==='scope'&&add.op==='keep'&&add.count!==undefined){
+  const implied=['addEnd','addStart','insertOne'].includes(base.op)?1:['addEndMany','insert'].includes(base.op)?base.count:null;
+  if(implied!=null&&implied!==add.count&&placedAddition(task.title))return add;
+ }
+ return {...base,also:add};
+}
+function baseRequirement(task,source){
+ // Gate 1: a named operation without a value has one bounded scope.
+ const scoped=scopedEdit(task?.path,task?.title,source);
+ if(scoped)return scoped;
  const order=originalOrder(task.title),parts=editParts(order);
  const named=requestedSetting(task,source);
  if(named){
@@ -565,6 +993,12 @@ export function fileRequirement(task,source){
  // Numeric tasks already have a separate, typed review plan with its own
  // bounds, required roles and approval rules. Do not replace that plan.
  const goals=exactGoals(task.path,task.title,source);
+ // Round 79 r5: setting a field that the record does not have is a
+ // missing target. Hold it instead of creating the field.
+ if(goals.length&&typeof source==='string'&&/\.json$/i.test(task.path)){
+  let data;try{data=JSON.parse(source)}catch{}
+  if(data&&typeof data==='object'&&!Array.isArray(data)&&goals.some(g=>!Object.hasOwn(data,g.field)))return unclearTarget();
+ }
  if(!parts||goals.length||numericPlan(task,source,goals))return null;
  const target=settingInstruction(task.path,source,order);
  if(target){
@@ -587,13 +1021,37 @@ export function fileRequirement(task,source){
   }
  }
  if(!structuredDestination(task,parts,source)||!explicitlyScoped(parts,task))return unclearTarget();
- return null;
+ // Round 79, Gate 1: an unrestricted rewrite needs a request for the whole
+ // document. A named part, place or addition without a bounded scope is
+ // held for clarification instead of saving a whole new file.
+ return wholeDocument(parts,task,source)?null:unclearTarget();
+}
+function wholeDocument({verb,body},task,source){
+ // A new or empty file has no existing content to protect.
+ if(typeof source!=='string'||source==='')return true;
+ const b=body.replace(/,? please$/i,'').trim();
+ if(b===task.path||b.startsWith(task.path+' '))return true;
+ const docNoun='(?:(?:the|this|my|our|its) )?(?:(?:whole|entire|full|current|private|selected|existing|sample) )?(?:file|document|note|notes|page|help page|text|record|settings|configuration|code|script|form|contents?(?: of (?:this|the) (?:file|document|note))?)';
+ if(new RegExp('^'+docNoun+'$','i').test(b))return true;
+ // Whole-text operations: fix typos, grammar, spelling or formatting.
+ if(/^(?:(?:the|any|all) )?(?:typo|typos|spelling|grammar|punctuation|formatting|format|wording)(?: (?:in|of|across) (?:this|the) (?:file|document|note|text))?$/i.test(b))return true;
+ // Rewrite or update the document for a stated purpose.
+ if(new RegExp('^'+docNoun+' (?:to (?:explain|describe|clarify|summarize|cover|include|fix|correct|update|add|reflect|mention|use) [\\p{L}\\p{N}_ -]+|clearer|shorter|longer|simpler|more readable|less verbose|consistent|readable)$','iu').test(b))return true;
+ // Translating or converting the whole file.
+ if(/^(?:translate|convert)$/.test(verb)&&/^(?:(?:the )?text in )?(?:this|the|my|that) (?:private )?file (?:into [a-z]+|to plain text)$/i.test(b))return true;
+ // Short forms already reviewed as whole-file changes.
+ if(verb==='mark'&&/^(?:(?:it|this|the file) )?as (?:ready|done|complete)$/i.test(b))return true;
+ if(/\.json$/i.test(task.path))return true; // structured files keep their member checks
+ return false;
 }
 
 // The user may delegate the value, but still name just one setting.
 // Derive it from the original assignment and file, not a team's draft.
 export function choiceField(t,original,goals){
   if(goals.length)return null;
+  // A checked change names every changed value itself.
+  const change=fileRequirement(t,original);
+  if(change?.kind==='scope'&&changeOps.includes(change.op))return null;
   const time=clockInstruction(t,original,originalOrder(t.title));
   if(time?.kind==='hour')return time.field;
   const event=eventField(t,original);
@@ -724,6 +1182,8 @@ function directEdit(order,path,source){
   // The selected text note can be marked ready directly. A structured
   // file still needs a named target for this short form.
   if(verb==='mark'&&!/\.json$/i.test(path)&&/^(?:(?:it|this|the file) )?as (?:ready|done|complete)$/i.test(body))return true;
+  // Round 79 r9: "Rewrite the whole document" names the whole file.
+  if(/^(?:rewrite|redo|redraft)$/.test(verb)&&/^(?:this|the) (?:whole|entire) (?:document|file|note)$/i.test(body))return true;
   if(/^(?:me|us|you|him|her|them|someone|sure|log|history|of|on|about)\b/i.test(body))return false;
   if(/^(?:make|write|create|produce)$/i.test(verb)&&
      /\b(?:summar\w+|report|note of|overview|assessment|analysis|review|comparison|critique|plan|outline|proposal|list of|response|reply|diagnosis|draft|demo|ideas?)\b/i.test(body))return false;
@@ -759,6 +1219,14 @@ function literalOrder(order,named){
  // Pauses outside it, including after a closing quote, are still binding.
  return named&&!named.unclear&&typeof named.value==='string'?
   order.replace(/(?:^| )(?:"(?:[^"\\]|\\.)*"|'[^']*'|“[^”]*”)$/u,m=>literalText(m.trim())===named.value?' value':m):order;
+}
+// Round 79 r4: a pure addition to this file has a complete result check.
+function checkableAddition(t,source){
+ const words=t.title.trim().replace(/^\[AI-typed: (?:Codex|Claude)\]\s+/,'');
+ if(!words||words!==words.normalize('NFKC')||/[\p{Cf}\u034f\ufe00-\ufe0f*\x60~]/u.test(words)||replyRequest(words))return false;
+ if(outsideFile(words)||!placedAddition(words))return false;
+ const add=additionRequirement(t.path,t.title,source);
+ return !!add&&!add.mixed&&add.kind==='scope';
 }
 function wholeFileEdit(task,source,goals){
  const {path,title}=task;
@@ -804,7 +1272,16 @@ function wholeFileEdit(task,source,goals){
 export function revisionNeeded(t,source,goals,plan){
   if(!t||typeof t.title!=='string')return true;
   if(plan)return !!plan.needsRevision;
-  return !wholeFileEdit(t,source,goals);
+  t=countedDatesTitle(t);
+  const scoped=scopedEdit(t.path,t.title,source);
+  if(scoped&&!scoped.unclear)return false;
+  if(checkableAddition(t,source))return false;
+  if(wholeFileEdit(t,source,goals))return false;
+  const change=fileRequirement(t,source);
+  // Round 79 r8: "above the heading" is checked by the addition spec even
+  // where the older place parser does not know the words.
+  if(change?.kind==='scope'&&change.spec&&/\b(?:above|before) the (?:heading|title|h1|first heading)\b/i.test(t.title))return false;
+  return !(change?.kind==='scope'&&changeOps.includes(change.op));
 }
 
 // Stored with the task revision before selecting a team. No reply or
@@ -817,14 +1294,23 @@ export function numericPlan(t,source,goals){
     target.addition?'increase':goals.length?'exact':'compare';
   const delay=kind==='compare'&&delayChoice(t.path,t.title,target.field);
   const choice=kind==='compare'&&(delay?.choice||boundedChoice(t.path,t.title,target.field));
-  const needsRevision=kind==='clarify'||(kind==='compare'&&!delay&&!choice&&!delegatedNumber(t.path,t.title,target.field));
+  // Round 79 r7, rule 2: a free number has no result check. It is held
+  // unless the request gives a range (checked) or it is the registration
+  // sample's own request, whose two behavior checks test the result.
+  const free=kind==='compare'&&!choice&&!sampleFix(t.path,t.title,target.field)&&(!!delay||delegatedNumber(t.path,t.title,target.field));
+  // Round 79 r11: a margin the team chooses with no stated amount or range
+  // ("Add a margin to the draft.") is held. A stated amount ("Add 5 ms"), a
+  // stated range ("between 3 and 9 ms") and the registration sample's own
+  // request keep their checks.
+  const teamNumber=kind==='increase'&&!target.addition?.margin&&!target.addition?.gap&&!sampleFix(t.path,t.title,target.field);
+  const needsRevision=kind==='clarify'||teamNumber||(kind==='compare'&&!choice&&!sampleFix(t.path,t.title,target.field));
   const origin=hash(JSON.stringify([t.project,t.key,t.version,t.path,t.base,t.title,goals]));
-  return {version:1,origin,kind,target,...(choice?{choice}:{}),...(needsRevision?{needsRevision:true}:{}),
+  return {version:1,origin,kind,target,...(choice?{choice}:{}),...(needsRevision?{needsRevision:true}:{}),...(free?{ask:askValue(target.field)}:{}),
     ...(target.handoff?{roles:['Orchestrator','Builder','Auditor','Builder']}:{}),
     ...(goals.length?{goals}:{})};
 }
 export function ruleSummary(plan){
-  if(plan?.needsRevision)return reviseBeforeSaving;
+  if(plan?.needsRevision)return typeof plan.ask==='string'?'Review only. Nothing will be saved. '+plan.ask:reviseBeforeSaving;
   if(plan?.choice){
     const {lower,upper,nonRound}=plan.choice;
     return 'Choose a whole number from '+lower+' to '+upper+(nonRound?' that does not end in zero.':'.');

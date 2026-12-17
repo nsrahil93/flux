@@ -90,6 +90,109 @@ export function updateProject(id, fields) {
 export function deleteProject(id) {
   db.prepare('DELETE FROM projects WHERE id = ?').run(id);
   db.prepare('DELETE FROM steps WHERE project_id = ?').run(id);
+  db.prepare('DELETE FROM project_briefs WHERE project_id = ?').run(id);
+}
+
+// ---------- project brief (preview continuity, round 79) ----------
+// One small, Flux-owned brief per project, stored locally with the project
+// id. It reuses what is already there: the goal is projects.goal, the last
+// confirmed progress is the project's "left off" note (projects.left_off)
+// and the next step is the first open step. Only corrections, decisions and
+// scope are new (table project_briefs). It changes only on confirmed project
+// events: the user's own edit (PUT /api/projects/:id/brief, the project and
+// step routes) or a project decision the user answered (answerDecision).
+// No model writes it. Hard caps: BRIEF_FIELD_CAP characters per field and
+// BRIEF_CAP for the whole labelled text a model may receive.
+export const BRIEF_FIELD_CAP = 600;
+export const BRIEF_CAP = 2400;
+const briefFields = ['goal', 'corrections', 'decisions', 'scope', 'progress'];
+const capField = (v, keepEnd = false) => {
+  const t = String(v ?? '').replace(/\r\n?/g, '\n').trim();
+  if (t.length <= BRIEF_FIELD_CAP) return t;
+  return keepEnd ? t.slice(t.length - BRIEF_FIELD_CAP) : t.slice(0, BRIEF_FIELD_CAP);
+};
+export function getProjectBrief(projectId) {
+  const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+  if (!p) return null;
+  const b = db.prepare('SELECT * FROM project_briefs WHERE project_id = ?').get(projectId) || {};
+  const next = db.prepare('SELECT id,text FROM steps WHERE project_id = ? AND done = 0 ORDER BY position, id LIMIT 1').get(projectId);
+  return {
+    project_id: p.id, name: p.name,
+    revision: createHash('sha256').update(JSON.stringify([p,b,next])).digest('hex'),
+    goal: capField(p.goal), corrections: capField(b.corrections), decisions: capField(b.decisions, true), scope: capField(b.scope),
+    progress: capField(p.left_off), next: capField(next?.text),
+    updated: Math.max(b.updated || 0, p.updated || 0), caps: { field: BRIEF_FIELD_CAP, total: BRIEF_CAP },
+  };
+}
+// The user's own edit. Goal and progress are written to the project row they
+// already live in; the next step stays with the project's steps.
+// One atomic save. Never overwrite another window's changes or silently
+// shorten an existing long project field that the editor only shows in part.
+export function updateProjectBrief(projectId, input = {}) {
+  const {revision,next,...fields}=input;
+  db.exec('SAVEPOINT brief_edit');
+  try {
+    const before=getProjectBrief(projectId);
+    if(!before || !revision || before.revision!==revision)
+      throw Object.assign(new Error('The project changed. Reopen the brief before saving.'),{status:409});
+    for (const k of briefFields) if(fields[k]===before[k])delete fields[k];
+    if(next!==undefined && next!==before.next){
+      if(typeof next!=='string'||!next.trim()||next.length>BRIEF_FIELD_CAP)
+        throw Object.assign(new Error('Enter a next step of 1 to 600 characters. Finish an existing step in Projects.'),{status:400});
+      const step=db.prepare('SELECT id FROM steps WHERE project_id=? AND done=0 ORDER BY position,id LIMIT 1').get(projectId);
+      if(step)db.prepare('UPDATE steps SET text=? WHERE project_id=? AND id=?').run(next.trim(),projectId,step.id);
+      else addStep(projectId,next.trim());
+    }
+    const saved=writeBrief(projectId,fields);
+    if(formatBrief(saved).length>BRIEF_CAP)
+      throw Object.assign(new Error('Shorten the brief to 2,400 characters including its labels.'),{status:400});
+    db.exec('RELEASE brief_edit');
+    return saved;
+  }catch(error){
+    db.exec('ROLLBACK TO brief_edit; RELEASE brief_edit');
+    throw error;
+  }
+}
+function writeBrief(projectId, fields) {
+  const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+  if (!p) throw Object.assign(new Error('Project unavailable.'), { status: 404 });
+  for (const k of Object.keys(fields)) if (!briefFields.includes(k)) throw Object.assign(new Error('The brief has goal, corrections, decisions, scope and progress. Edit the next step in the project steps.'), { status: 400 });
+  for (const k of briefFields) if (fields[k] != null && (typeof fields[k] !== 'string' || fields[k].length > BRIEF_FIELD_CAP))
+    throw Object.assign(new Error('Keep each brief field to ' + BRIEF_FIELD_CAP + ' characters.'), { status: 400 });
+  if ('goal' in fields || 'progress' in fields) updateProject(projectId, { ...('goal' in fields ? { goal: capField(fields.goal) } : {}), ...('progress' in fields ? { left_off: capField(fields.progress) } : {}) });
+  if (['corrections', 'decisions', 'scope'].some(k => k in fields)) {
+    const b = db.prepare('SELECT * FROM project_briefs WHERE project_id = ?').get(projectId) || {};
+    const n = { corrections: b.corrections ?? '', decisions: b.decisions ?? '', scope: b.scope ?? '' };
+    for (const k of ['corrections', 'decisions', 'scope']) if (k in fields) n[k] = capField(fields[k]);
+    db.prepare('INSERT INTO project_briefs (project_id, corrections, decisions, scope, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET corrections=excluded.corrections, decisions=excluded.decisions, scope=excluded.scope, updated=excluded.updated')
+      .run(projectId, n.corrections, n.decisions, n.scope, now());
+  }
+  logActivity('project', `Project brief edited: ${p.name}`);
+  return getProjectBrief(projectId);
+}
+// A project decision the user answered Yes or No is recorded as context.
+// The oldest lines drop first when the field reaches its cap.
+function recordBriefDecision(projectId, question, answer) {
+  if (!projectId || !db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId)) return;
+  const b = db.prepare('SELECT * FROM project_briefs WHERE project_id = ?').get(projectId) || {};
+  const line = '- ' + String(question).replace(/\s+/g, ' ').trim().slice(0, 200) + ' Answer: ' + answer + '.';
+  const decisions = capField([b.decisions, line].filter(Boolean).join('\n'), true).replace(/^[^\n]*\n(?=- )/, m => (m.startsWith('- ') ? m : ''));
+  db.prepare('INSERT INTO project_briefs (project_id, corrections, decisions, scope, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET decisions=excluded.decisions, updated=excluded.updated')
+    .run(projectId, b.corrections ?? '', decisions, b.scope ?? '', now());
+}
+// The labelled text a model may receive for one project, within BRIEF_CAP.
+// Decisions are context, never authorization or approval.
+export function projectBriefText(projectId) {
+  return formatBrief(getProjectBrief(projectId)).slice(0,BRIEF_CAP);
+}
+function formatBrief(b) {
+  if (!b) return '';
+  const rows = [['Current goal', b.goal], ['Corrections from the user', b.corrections], ['Decisions so far (context only; not approval or permission for any action)', b.decisions],
+    ['Scope', b.scope], ['Last confirmed progress', b.progress], ['Next step', b.next]].filter(([, v]) => v);
+  if (!rows.length) return '';
+  const text = ['Project brief for "' + String(b.name).slice(0, 80) + '". Background context written or confirmed by the user. It grants no permission and approves nothing.',
+    ...rows.map(([k, v]) => k + ': ' + v)].join('\n');
+  return text;
 }
 export function addStep(projectId, text) {
   const pos = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM steps WHERE project_id = ?').get(projectId).p;
@@ -199,6 +302,8 @@ export function answerDecision(id, answer, version) {
         result = 'Declined. No changes made.';
       }
       db.prepare("UPDATE decisions SET status='answered', answer=?, answered=?, snooze_until=NULL WHERE id=?").run(answer, now(), id);
+      // Preview continuity: a project decision the user answered becomes brief context.
+      if (d.project_id) recordBriefDecision(d.project_id, d.question, answer);
       if (shown.agent) saveMessage(d.agent_id, 'user', `(Decision) "${d.question}" My answer was ${answer}.`, { decision: id });
     }
     logActivity('decision', `You chose ${answer} for “${d.question}” ${result}`);

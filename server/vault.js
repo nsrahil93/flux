@@ -3,6 +3,8 @@
 // replace a checked candidate's contents, or supply a command to run.
 import fs from 'node:fs';
 import {distinctMembers} from './reviewPolicy.js';
+import {matchesScope} from './editScope.js';
+import * as editRules from './editScope.js';
 import {registrationChecks} from './registration.js';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -81,7 +83,14 @@ function snapshot(full,file,stagingLink=null) {
   const entry=full && stat(full);
   if(!entry) return null;
   check(entry);
-  const fd=fs.openSync(full,fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  // Round 79 r7: a file that is there but cannot be read is never treated
+  // as missing, and the reason is said plainly.
+  let fd;
+  try{fd=fs.openSync(full,fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0))}
+  catch(e){
+    if(['EACCES','EPERM'].includes(e?.code))fail('Flux could not read '+file+'. Check its permissions. Nothing was saved.',409);
+    throw e;
+  }
   try {
     const current=fs.fstatSync(fd,{bigint:true});
     check(current);
@@ -198,6 +207,289 @@ function html(text) {
   }
   return !!tags && !stack.length;
 }
+// Round 79 r7: a structured file is saved only if the result still parses.
+// JSON goes through the real parser. This build has no YAML parser and
+// nothing may be installed, so a YAML result is accepted only inside a
+// small block-style subset that can be verified line by line. Everything
+// outside it is held, including valid YAML this checker does not know.
+// Accepted here must mean valid YAML. Holding a valid file is acceptable.
+//
+// The subset: one document (an optional first "---"), spaces only, whose
+// root is a mapping or a list. A mapping line is "name:" or "name: value".
+// A list line is "-", "- value" or "- name: value". A value is a one-line
+// plain, 'single' or "double" quoted scalar, [] or {}, a one-line list of
+// simple items like [a, "b"], a "|" or ">" text block, or a nested block.
+// A list may sit at its key's own indentation. Comments are allowed.
+// Held: tabs and control characters, empty list items, anchors, aliases, tags, "? " keys, {a: b}, nested or
+// multi-line flow lists, values that continue on the next line, more than
+// one document, directives, a scalar as the whole file, repeated names.
+// Only the plain space is YAML white space here. JavaScript trim() also removes
+// characters that YAML treats as text, so it is never used below.
+// A loop, not a regular expression: / +$/ is slow on a long run of spaces.
+function yamlTrimEnd(s){
+  let end=s.length;
+  while(end&&s[end-1]===' ')end--;
+  return end===s.length?s:s.slice(0,end);
+}
+const yamlEscapes={'\\':'\\','"':'"',n:'\n',t:'\t',r:'\r','0':'\0',a:'\x07',b:'\b',e:'\x1b',f:'\f',v:'\v'};
+function yamlQuoted(s){
+  const q=s[0];
+  let i=1,value='';
+  if(q==="'"){
+    for(;i<s.length;i++){
+      if(s[i]!=="'"){value+=s[i];continue}
+      if(s[i+1]==="'"){value+="'";i++;continue}
+      return {end:i+1,value};
+    }
+    return null;
+  }
+  for(;i<s.length;i++){
+    const c=s[i];
+    if(c==='"')return {end:i+1,value};
+    if(c!=='\\'){value+=c;continue}
+    const n=s[++i];
+    const size=n==='x'?2:n==='u'?4:n==='U'?8:0;
+    if(size){
+      const digits=s.slice(i+1,i+1+size);
+      if(!new RegExp('^[0-9A-Fa-f]{'+size+'}$').test(digits))return null;
+      const code=parseInt(digits,16);
+      if(code>0x10ffff||(code>=0xd800&&code<=0xdfff))return null;
+      value+=String.fromCodePoint(code);i+=size;
+    }else if(n!==undefined&&Object.hasOwn(yamlEscapes,n))value+=yamlEscapes[n];
+    else return null;
+  }
+  return null;
+}
+const yamlTail=/^(?: +#.*)?$/;
+const yamlFlowItem=/^-?[A-Za-z0-9_.](?:[A-Za-z0-9_.+\/ -]*[A-Za-z0-9_.+\/-])?$/;
+// What follows "name:" or "- " on the same line: 'none', 'scalar', 'block' or null (not accepted).
+function yamlInline(rest){
+  const s=yamlTrimEnd(rest);
+  if(!s||s[0]==='#')return 'none';
+  if(s[0]==='"'||s[0]==="'"){
+    const q=yamlQuoted(s);
+    return q&&yamlTail.test(s.slice(q.end))?'scalar':null;
+  }
+  if(s[0]==='|'||s[0]==='>')return /^[|>][+-]?(?: +#.*)?$/.test(s)?'block':null;
+  if(s[0]==='{')return /^\{ *\}(?: +#.*)?$/.test(s)?'scalar':null;
+  if(s[0]==='['){
+    let i=1;
+    const spaces=()=>{while(s[i]===' ')i++};
+    spaces();
+    if(s[i]!==']')for(;;){
+      if(s[i]==='"'||s[i]==="'"){
+        const q=yamlQuoted(s.slice(i));
+        if(!q)return null;
+        i+=q.end;
+      }else{
+        let end=i;
+        while(end<s.length&&s[end]!==','&&s[end]!==']')end++;
+        if(!yamlFlowItem.test(yamlTrimEnd(s.slice(i,end))))return null;
+        i=end;
+      }
+      spaces();
+      if(s[i]===']')break;
+      if(s[i]!==',')return null;
+      i++;spaces();
+      if(s[i]===']'||i>=s.length)return null;
+    }
+    return yamlTail.test(s.slice(i+1))?'scalar':null;
+  }
+  const cut=s.indexOf(' #');
+  const plain=yamlTrimEnd(cut<0?s:s.slice(0,cut));
+  if('?:,]}#&*!%@`'.includes(plain[0]))return null;
+  if(plain[0]==='-'&&!/^-[0-9A-Za-z.]/.test(plain))return null;
+  if(plain.includes(': ')||plain.endsWith(':'))return null;
+  return 'scalar';
+}
+// Letters and digits of any script are allowed in a plain name; marks, symbols and other spaces are not.
+const yamlPlainKey=/^([\p{L}\p{N}_](?:[\p{L}\p{N}_ .\/+-]{0,198}[\p{L}\p{N}_.\/+-])?):(?: +(.*))?$/u;
+// The ways a name can be read. Two names that can be read the same way are repeats.
+function yamlNames(key){
+  const names=['s:'+key];
+  if(/^(?:y|yes|true|on)$/i.test(key))names.push('b:1');
+  if(/^(?:n|no|false|off)$/i.test(key))names.push('b:0');
+  if(/^null$/i.test(key))names.push('null');
+  const clean=key.replace(/_/g,'');
+  if(/^[0-9]/.test(clean)){
+    // A number too large to hold reads as infinity in a strict reader, whatever its digits.
+    if(/^[0-9.eE+-]+$/.test(clean)&&!Number.isNaN(Number(clean)))names.push('n:'+Number(clean));
+    if(/^0[0-7]+$/.test(clean))names.push('n:'+parseInt(clean,8));
+    if(/^0o[0-7]+$/.test(clean))names.push('n:'+parseInt(clean.slice(2),8));
+    if(/^0x[0-9a-fA-F]+$/.test(clean))names.push('n:'+parseInt(clean.slice(2),16));
+    if(/^0b[01]+$/.test(clean))names.push('n:'+parseInt(clean.slice(2),2));
+    // Some readers turn a date into one value however its month and day are padded.
+    const date=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key);
+    if(date)names.push('d:'+date[1]+'-'+Number(date[2])+'-'+Number(date[3]));
+  }
+  return names;
+}
+function yamlEntry(s){
+  if(s[0]==='"'||s[0]==="'"){
+    const q=yamlQuoted(s);
+    if(!q||q.end>202||s[q.end]!==':'||(s.length>q.end+1&&s[q.end+1]!==' ')||q.value==='<<')return null;
+    // Some readers compare a quoted name with an unquoted one as text, so "1" repeats 1.
+    return {names:yamlNames(q.value),rest:s.slice(q.end+1).replace(/^ +/,'')};
+  }
+  const m=yamlPlainKey.exec(s);
+  return m?{names:yamlNames(m[1]),rest:m[2]??''}:null;
+}
+export function plainYaml(text){
+  const stop=(index,reason,broken=false)=>{throw {line:index+1,reason,broken}};
+  try{
+    if(typeof text!=='string'||!text.isWellFormed())stop(0,'it is not well-formed text');
+    const lines=text.split('\n').map(line=>line.endsWith('\r')?line.slice(0,-1):line);
+    // Tabs, control characters and other characters YAML does not allow or
+    // that readers treat as line breaks. This check does not rely on any other.
+    lines.forEach((line,index)=>{
+      if(/[\0-\x08\t\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]/.test(line))stop(index,'it has a tab or a character Flux cannot check');
+    });
+    // One reader fails on a last line of spaces with no line end after a text block.
+    if(/^ +$/.test(lines.at(-1)))stop(lines.length-1,'the last line is only spaces');
+    let i=0;
+    const indent=line=>/^ */.exec(line)[0].length;
+    const idle=line=>/^ *(?:#.*)?$/.test(line);
+    const skip=()=>{while(i<lines.length&&idle(lines[i]))i++};
+    const item=s=>s==='-'||s.startsWith('- ');
+    const at=n=>yamlTrimEnd(lines[i].slice(n));
+    function textBlock(n){
+      let width=-1,empty=0;
+      for(;i<lines.length;i++){
+        const line=lines[i];
+        if(/^ *$/.test(line)){if(width<0)empty=Math.max(empty,line.length);continue}
+        const d=indent(line);
+        if(d<=n)break;
+        if(width<0){
+          if(empty>d)stop(i,'the text block starts with an empty line that is indented further than its text');
+          width=d;
+        }else if(d<width)stop(i,'the text block is not indented evenly');
+      }
+    }
+    // After "name:" or "- ": the value on that line, or the lines below it.
+    function value(rest,n,ownIndent,depth,index){
+      const kind=yamlInline(rest);
+      if(!kind)stop(index,'Flux cannot confirm the value on this line');
+      if(kind==='block'){textBlock(n);return kind}
+      skip();
+      if(i>=lines.length)return kind;
+      const d=indent(lines[i]);
+      if(kind==='scalar'){
+        if(d>n)stop(i,'a value continues on the next line');
+        return kind;
+      }
+      if(d>n){
+        block(d,depth+1);
+        skip();
+        if(i<lines.length&&indent(lines[i])>n)stop(i,'the indentation does not line up');
+        return 'nested';
+      }
+      if(d===n&&ownIndent&&item(at(n))){list(n,depth+1,true);return 'nested'}
+      return kind;
+    }
+    function mapping(n,depth,first,firstIndex){
+      if(depth>40)stop(firstIndex,'it is nested too deeply');
+      const seen=new Set();
+      let entry=first,index=firstIndex,last=null;
+      for(;;){
+        if(!entry){
+          index=i;
+          const line=at(n);
+          entry=yamlEntry(line);
+          // The one shape this check can prove is broken, not merely unconfirmed:
+          // right after a name with a one-line value, a line of words at the same
+          // indentation with no colon at all, and no colon opening the next line
+          // either (one reader accepts a name whose colon is on the next line).
+          // It cannot be a name, a value that continues, a list item or a document mark.
+          if(!entry){
+            let next=i+1;
+            while(next<lines.length&&idle(lines[next]))next++;
+            stop(i,'it is not a "name: value" line',last==='scalar'&&!line.includes(':')&&/^[\p{L}\p{N}]/u.test(line)&&!/^ *:/.test(lines[next]??''));
+          }
+          i++;
+        }
+        for(const name of entry.names){
+          if(seen.has(name))stop(index,'the name on this line is used twice');
+        }
+        for(const name of entry.names)seen.add(name);
+        last=value(entry.rest,n,true,depth,index);
+        entry=null;
+        skip();
+        if(i>=lines.length||indent(lines[i])!==n)return;
+        if(item(at(n)))stop(i,'a list item sits where a name was expected');
+      }
+    }
+    function list(n,depth,underKey){
+      if(depth>40)stop(i,'it is nested too deeply');
+      for(;;){
+        const index=i,s=at(n);
+        i++;
+        const after=s.slice(1),rest=after.replace(/^ +/,''),column=n+1+(after.length-rest.length);
+        const entry=rest?yamlEntry(rest):null;
+        if(entry)mapping(column,depth+1,entry,index);
+        // One reader misreads an empty list item when a shallower list continues after it.
+        else if(value(rest,n,false,depth,index)==='none')stop(index,'this list item is empty');
+        skip();
+        if(i>=lines.length)return;
+        const d=indent(lines[i]);
+        if(d<n)return;
+        if(d>n)stop(i,'the indentation does not line up');
+        if(!item(at(n))){
+          if(underKey)return;
+          stop(i,'a list is followed by a line that is not a list item');
+        }
+      }
+    }
+    function block(n,depth){
+      if(depth>40)stop(i,'it is nested too deeply');
+      if(item(at(n)))list(n,depth,false);
+      else mapping(n,depth,null,i);
+    }
+    skip();
+    if(i<lines.length&&/^---(?: +#.*| *)$/.test(lines[i])){i++;skip()}
+    if(i>=lines.length)return {ok:true};
+    block(indent(lines[i]),0);
+    skip();
+    if(i<lines.length)stop(i,'the indentation does not line up, or a second document starts');
+    return {ok:true};
+  }catch(e){
+    if(Number.isSafeInteger(e?.line)&&typeof e.reason==='string')return {ok:false,line:e.line,reason:e.reason,...(e.broken===true?{broken:true}:{})};
+    return {ok:false,line:1,reason:'Flux could not check it'};
+  }
+}
+// Round 79 r7: the same check for a result an earlier build already saved.
+// kind says how sure Flux is: 'json-invalid' and 'json-repeat' are certain,
+// 'yaml-broken' is the one YAML shape the check can prove, and
+// 'yaml-unconfirmed' may be valid YAML outside the checked subset. It is
+// never called invalid.
+export function savedFileIssue(file,text){
+  const kind=ext(file);
+  if(kind==='json'){
+    let parsed;
+    try{parsed=JSON.parse(text)}catch{return {kind:'json-invalid',text:'This saved file is not valid JSON.'}}
+    return distinctMembers(text,parsed)?null:{kind:'json-repeat',text:'This saved file repeats a JSON name, so its meaning is unclear.'};
+  }
+  if(kind==='yaml'||kind==='yml'){
+    const y=plainYaml(text);
+    if(y.ok)return null;
+    return y.broken?{kind:'yaml-broken',text:'This saved file is not valid YAML. Line '+y.line+': '+y.reason+'.'}:
+      {kind:'yaml-unconfirmed',text:'Flux could not confirm that this saved file is valid YAML. Line '+y.line+': '+y.reason+'.'};
+  }
+  return null;
+}
+// One plain sentence for a result that may not be saved, or null.
+export function structureIssue(file,text){
+  const kind=ext(file);
+  if(kind==='json'){
+    let parsed;
+    try{parsed=JSON.parse(text)}catch{return 'This draft is not valid JSON.'}
+    return distinctMembers(text,parsed)?null:'This draft repeats a JSON name, so its meaning is unclear.';
+  }
+  if(kind==='yaml'||kind==='yml'){
+    const y=plainYaml(text);
+    return y.ok?null:'Flux could not confirm that this draft is valid YAML. Line '+y.line+': '+y.reason+'.';
+  }
+  return null;
+}
 function rules(input=[]) {
   let items=input;
   if(!Array.isArray(items)){
@@ -247,6 +539,10 @@ export function onlyRequestedFields(before,after,names){
       return object;
     }
     const previous=document(before??'{}'),next=document(after);
+    // Round 79 r6: the members that were there keep their order. A value
+    // set like "Set doubleClickMs to 700" may not move any member.
+    const order=Object.keys(previous),kept=Object.keys(next).filter(key=>Object.hasOwn(previous,key));
+    if(order.length!==kept.length||order.some((key,i)=>key!==kept[i]))return false;
     for(const field of new Set(names)){
       if(!Object.hasOwn(next,field))return false;
       const earlier=Object.hasOwn(previous,field)?previous[field]:undefined;
@@ -262,10 +558,12 @@ export function onlyRequestedFields(before,after,names){
       const [a,b]=pending.pop();
       if(a===b)continue;
       if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
-      const keys=Object.keys(a);
-      if(keys.length!==Object.keys(b).length)return false;
-      for(const key of keys){
-        if(!Object.hasOwn(b,key))return false;
+      const keys=Object.keys(a),others=Object.keys(b);
+      if(keys.length!==others.length)return false;
+      for(let i=0;i<keys.length;i++){
+        const key=keys[i];
+        // Nested members keep their order too.
+        if(!Object.hasOwn(b,key)||!Array.isArray(a)&&a!==previous&&others[i]!==key)return false;
         pending.push([a[key],b[key]]);
       }
     }
@@ -276,6 +574,9 @@ export function onlyRequestedFields(before,after,names){
 // the write lock, even if the preview came from an earlier build.
 export function matchesRequestedValue(text,requirement,original){
   if(requirement==null)return true;
+  // Round 79 r4: an addition check travels with any other requirement.
+  if(requirement.also!=null&&!matchesScope(text,requirement.also,original))return false;
+  if(requirement.kind==='scope')return matchesScope(text,requirement,original);
   if(requirement.kind==='clock'||requirement.kind==='line'){
     return requirement.field===null&&!requirement.unclear&&!requirement.unlocated&&
       typeof original==='string'&&typeof text==='string'&&
@@ -308,6 +609,51 @@ export function matchesRequestedValue(text,requirement,original){
   }catch{return false}
 }
 const fieldNameForValue=/^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+// Round 79 r7 (Gate 1): a save of one typed number (an exact value, or an
+// integer chosen between bounds) changes only that number, written plainly.
+// Every other member keeps its exact spelling (escapes, number forms, nested
+// text) and its place. Spaces, tabs and line breaks between members may
+// change, so both texts are compared without them. A requested field that is
+// new is compared as if the original had it, plainly written, in that place.
+// The record check is the edit rules' own (editScope.js spellingRequirement),
+// so both judge a record the same way. A copy whose editScope.js has no such
+// check makes none here.
+const outsideStrings=text=>text.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g,m=>m[0]==='"'?m:'');
+// Where each top-level member of a compact record ends.
+function memberEnds(text){
+  const ends=[];let depth=0;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='"'){for(i++;i<text.length&&text[i]!=='"';i++)if(text[i]==='\\')i++;continue}
+    if(c==='{'||c==='[')depth++;
+    else if(c==='}'||c===']'){if(depth===1&&c==='}'&&text[i-1]!=='{')ends.push(i);depth--}
+    else if(c===','&&depth===1)ends.push(i);
+  }
+  return ends;
+}
+export function keepsRecordText(original,text,fields){
+  if(typeof editRules.spellingRequirement!=='function'||!Array.isArray(fields)||fields.length!==1)return true;
+  if(typeof original!=='string'||typeof text!=='string')return true;
+  let before,after;
+  try{before=JSON.parse(original);after=JSON.parse(text)}catch{return true}
+  const record=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+  if(!record(before)||!record(after))return true;
+  let a=outsideStrings(original);
+  const b=outsideStrings(text),field=fields[0];
+  if(a===b)return true;
+  const kept=Object.keys(after);
+  if(!Object.hasOwn(before,field)){
+    const at=kept.indexOf(field);
+    if(at<0||JSON.stringify(kept.filter(k=>k!==field))!==JSON.stringify(Object.keys(before)))return false;
+    const member=JSON.stringify(field)+':'+JSON.stringify(after[field]),ends=memberEnds(a);
+    if(ends.length!==Object.keys(before).length)return false;
+    a=at===0?'{'+member+(ends.length?',':'')+a.slice(1):a.slice(0,ends[at-1])+','+member+a.slice(ends[at-1]);
+    // The new member, written plainly, is the only change.
+    if(a===b)return true;
+  }else if(JSON.stringify(kept)!==JSON.stringify(Object.keys(before)))return false;
+  const req=editRules.spellingRequirement(a,field,after[field]);
+  return req!=null&&matchesScope(b,req,a);
+}
 function limitedFields(numbers,choice){
   if(numbers.length)return numbers.map(n=>n.field);
   if(choice==null)return [];
@@ -323,7 +669,16 @@ function verify(file,text,tests,sample=false,exactChecks=[],original,choice=null
     case 'json': {
       let valid=true,unique=true;
       try { unique=distinctMembers(text,JSON.parse(text)); } catch { valid=false; }
-      add(unique?'Valid JSON':'Remove duplicate JSON keys before saving',valid&&unique);break;
+      add(unique?'Valid JSON':'Remove duplicate JSON keys before saving',valid&&unique);
+      if(!(valid&&unique))checks.at(-1).structure=structureIssue(file,text);
+      break;
+    }
+    // Round 79 r7: a YAML result that Flux cannot confirm is never saved.
+    case 'yaml': case 'yml': {
+      const issue=structureIssue(file,text);
+      add('Valid YAML',!issue);
+      if(issue)checks.at(-1).structure=issue;
+      break;
     }
     case 'js': case 'mjs': case 'cjs':
       add('JavaScript syntax only',jsSyntax(text,ext(file)==='cjs'?'commonjs':'module'));break;
@@ -346,12 +701,14 @@ function verify(file,text,tests,sample=false,exactChecks=[],original,choice=null
     }
   }
   if(requiredValue!=null&&(choice!==requiredValue.field||!matchesRequestedValue(text,requiredValue,original)))
-    checks.push({kind:'static',text:'',label:['clock','hour'].includes(requiredValue.kind)?'Change only the requested time':requiredValue.kind==='line'?'Change only the requested text':'Match the requested value',ok:false});
+    checks.push({kind:'static',text:'',label:['clock','hour'].includes(requiredValue.kind)?'Change only the requested time':requiredValue.kind==='line'||requiredValue.kind==='scope'?'Change only the requested text':'Match the requested value',ok:false});
   const fields=limitedFields(exactChecks,choice);
   // Preserve the existing list of successful checks. An out-of-scope
   // edit is a separate failure, just like an invalid structure.
   if(!skipScope&&!onlyRequestedFields(original,text,fields))
     checks.push({kind:'static',text:'',label:'Keep other settings unchanged',ok:false});
+  else if(!skipScope&&ext(file)==='json'&&!keepsRecordText(original,text,fields))
+    checks.push({kind:'static',text:'',label:'Keep other settings exactly as written',ok:false});
   return sample?[...checks,...registrationChecks(text)]:checks;
 }
 // One contiguous unified hunk with context. Preserve trailing newline differences.
@@ -389,7 +746,76 @@ function project(root,projectId,create=true) {
   if(!dir)return null;
   const files=folder(dir,'files',create);
   if(!files)return null;
+  if(!writing)recoverInterrupted({dir,files});
   return {dir,files};
+}
+// Gate 1 A3 (round 79 r4): a save moves the old copy aside, links the new
+// one in place and then commits its receipt. A crash between those steps
+// once left the file missing. Each save now records an intent first. On the
+// next open, an uncommitted save is reversed: the old bytes return to their
+// place and the uncommitted new bytes are kept aside, never deleted.
+let writing=false;
+const intentName=/^intent-[a-f0-9-]{36}\.json$/;
+function recoverInterrupted(zone){
+  let names;
+  try{names=fs.readdirSync(zone.dir).filter(n=>intentName.test(n))}catch{return}
+  if(!names.length)return;
+  let db=null;
+  try{
+    db=new DatabaseSync(ledgerFile(zone));
+    // Opening the ledger rolls back a hot journal from an interrupted commit.
+    db.exec('PRAGMA busy_timeout=2000; BEGIN IMMEDIATE;'+
+      'CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, path TEXT, action TEXT, payload TEXT, prior TEXT, version TEXT, undone INTEGER DEFAULT 0)');
+    for(const name of names){
+      const full=path.join(zone.dir,name);
+      let intent;
+      try{intent=JSON.parse(fs.readFileSync(full,'utf8'))}catch{continue}
+      // A first import has no backup and an Undo of an import has no
+      // candidate. Both are null in the intent and must still be recovered.
+      const temp=v=>v===null||typeof v==='string'&&/^[a-f0-9-]{36}\.tmp$/.test(v);
+      if(!intent||typeof intent.file!=='string'||!temp(intent.backup??null)||!temp(intent.candidate??null))continue;
+      const target=location(zone.files,intent.file,true);
+      // A crash right after linking leaves the staging name as a second link
+      // to the new copy. Drop only that staging name.
+      if(intent.candidate){
+        const staging=path.join(zone.dir,intent.candidate),a=stat(staging),b=stat(target);
+        if(a&&b&&a.isFile()&&b.isFile()&&a.dev===b.dev&&a.ino===b.ino)fs.unlinkSync(staging);
+      }
+      const live=snapshot(target,intent.file);
+      const last=db.prepare('SELECT id,version FROM history WHERE path=? ORDER BY rowid DESC LIMIT 1').get(intent.file);
+      const backup=intent.backup&&path.join(zone.dir,intent.backup);
+      // Committed: a receipt for this file was written after the intent
+      // (the ledger has already rolled back any unfinished commit). This also
+      // covers a committed Undo of an import, where no file is in place.
+      if('mark' in intent&&(last?.id??null)!==intent.mark){
+        if(backup&&stat(backup)?.isFile())fs.unlinkSync(backup);
+        fs.unlinkSync(full);continue;
+      }
+      // Committed: the newest receipt describes the file that is in place.
+      if(live&&last?.version===live.version&&live.hash===intent.after){fs.unlinkSync(full);continue}
+      const saved=backup?snapshot(backup,intent.file):null;
+      if(live&&live.hash===intent.after&&intent.after!==intent.prior){
+        // Uncommitted new bytes: keep them aside for inspection.
+        fs.renameSync(target,path.join(zone.dir,'uncommitted-'+randomUUID()+'.tmp'));
+      }else if(live){
+        // The previous copy, or a later edit, is in place. Never replace it.
+        fs.unlinkSync(full);continue;
+      }
+      if(intent.prior!==null&&saved?.hash===intent.prior){
+        fs.linkSync(backup,target);
+        fs.unlinkSync(backup);
+        const restored=get(zone.files,intent.file);
+        const row=db.prepare("SELECT id,payload,version FROM history WHERE path=? AND action!='undo' AND undone=0 ORDER BY rowid DESC LIMIT 1").get(intent.file);
+        if(restored&&row&&JSON.parse(row.payload).after===intent.prior&&
+           row.version?.split('/').slice(0,4).join('/')===restored.version.split('/').slice(0,4).join('/'))
+          db.prepare('UPDATE history SET version=? WHERE id=?').run(restored.version,row.id);
+      }
+      fs.unlinkSync(full);
+    }
+    db.exec('COMMIT');
+  }catch{
+    try{if(db?.isTransaction)db.exec('ROLLBACK')}catch{}
+  }finally{try{db?.close()}catch{}}
 }
 const previewLifetime=7*86400000;
 function usablePreview(item,key,created){
@@ -410,6 +836,7 @@ function transact(zone,run) {
   // One writer owns the project during the last source check, publication and
   // receipt. Do not claim a committed change if readback or the ledger fails.
   const tx={...zone,db};
+  writing=true;
   try {
     db.exec('PRAGMA busy_timeout=2000; BEGIN IMMEDIATE;'+
       'CREATE TABLE IF NOT EXISTS draft(id TEXT PRIMARY KEY, payload TEXT, created INTEGER);'+
@@ -417,11 +844,13 @@ function transact(zone,run) {
     db.exec('SAVEPOINT file_attempt');
     const result=run(tx);
     db.exec('COMMIT');
+    tx.settled=true;
     return result;
   } catch(error) {
     // Restore the previous copy before releasing the project write lock.
     try {
       const repair=tx.rollback?.();
+      tx.settled=true;
       if(repair){
         // An exclusive restore changes the file identity. First discard the
         // failed operation, then repair only the previously valid undo record.
@@ -441,7 +870,10 @@ function transact(zone,run) {
     if (error.status) throw error;
     fail('Flux could not finish saving the private copy. Check free space and file permissions.',500);
   } finally {
+    writing=false;
     db.close();
+    // The receipt is committed, or the rollback finished: the intent is done.
+    if(tx.intent&&tx.settled)try{fs.unlinkSync(tx.intent)}catch{}
     for (const temp of tx.cleanup||[]) {
       try { fs.unlinkSync(temp); } catch {} // No other file is eligible for cleanup.
     }
@@ -525,6 +957,14 @@ function publish(tx,file,prior,text,sources=[]) {
       if(sameMovedFile(saved,prior))return {file,prior,restored};
     }
   };
+  // Record the intent before the target changes (see recoverInterrupted).
+  const intent=path.join(dir,'intent-'+randomUUID()+'.json');
+  // mark: the newest receipt for this file before the save. Recovery treats
+  // the save as committed only if a newer receipt exists.
+  const mark=tx.db.prepare('SELECT id FROM history WHERE path=? ORDER BY rowid DESC LIMIT 1').get(file)?.id??null;
+  fs.writeFileSync(intent,JSON.stringify({file,prior:prior?.hash??null,after:staged?staged.hash:null,
+    backup:prior?path.basename(backup):null,candidate:staged?path.basename(candidate):null,mark}),{flag:'wx',mode:0o600,flush:true});
+  tx.intent=intent;
   if(prior) {
     fs.renameSync(target,backup);
     moved=true;
@@ -646,7 +1086,7 @@ export function createVault(root,{legacySample}={}) {
       const db=new DatabaseSync(ledger,{readOnly:true});
       const result=new Map();
       try{
-        for(const row of db.prepare("SELECT id,payload FROM history WHERE action='apply'").iterate()){
+        for(const row of db.prepare("SELECT id,payload,undone FROM history WHERE action='apply'").iterate()){
           let value;
           try{value=JSON.parse(row.payload)}catch{continue}
           const key=value?.proposalId;
@@ -660,7 +1100,9 @@ export function createVault(root,{legacySample}={}) {
              typeof c.field==='string'&&confirmNumber?.(value)===true)&&
            Array.isArray(checks)&&checks.length>1&&checks.every(x=>x?.ok===true)&&checks.at(-1).kind==='readback';
           // A proposal is single-use. Conflicting receipts prove nothing.
-          result.set(key,valid&&!result.has(key)?team.final:null);
+          // Gate 1 (spec 3.5): Undo removes completion credit. The receipt
+          // and its original check stay on disk; the claim is excluded.
+          result.set(key,valid&&!row.undone&&!result.has(key)?team.final:null);
         }
         return result;
       }finally{db.close()}

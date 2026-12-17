@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flux · On this Mac</title>
+<link rel="stylesheet" href="/local.css">
+<script type="module" src="/local.js"></script>
+</head>
+<body>
+<header><nav>
+  <a class="brand" href="/">Flux<span>.</span></a>
+  <span class="pill">Local only</span>
+  <div class="spacer"></div>
+  <a href="/team-practice.html" target="_blank" rel="noopener">Offline example ↗</a>
+  <a href="/index.html#work">Full workspace →</a>
+</nav></header>
+<main>
+  <section id="setup" aria-labelledby="setupTitle">
+    <div class="row">
+      <div class="spacer"><span class="eyebrow">Private Mac preview</span>
+        <h2 id="setupTitle">Set up LM Studio</h2>
+        <p id="connection" role="status">Allow Flux to read Mac memory and find your existing local models. Nothing downloads or runs during setup.</p>
+      </div>
+      <button id="connect" class="primary" disabled>Enable local access</button>
+      <button id="refresh" hidden>Refresh</button>
+    </div>
+    <div id="hardware" hidden>
+      <div id="memory"></div><div class="meter"><span id="used"></span></div>
+      <div id="models"></div>
+    </div>
+  </section>
+  <div id="notice" role="alert" hidden></div>
+  <div class="desk">
+    <aside>
+      <div class="row"><label class="eyebrow" for="projects">Project</label><button class="link" id="add" disabled>+ New</button></div>
+      <select id="projects" disabled></select>
+      <form id="create" hidden>
+        <label>Project name<input id="name" placeholder="e.g. Garden plan" required maxlength="80"></label>
+        <button class="primary">Create project</button><button id="cancelCreate" type="button">Cancel</button>
+      </form>
+      <form id="brief" hidden>
+        <h2>Project memory</h2>
+        <p>Saved on this Mac. Each model gets the same brief only when you include it in a task.</p>
+        <label>Goal<textarea name="goal" rows="2" placeholder="What should be true when you finish?"></textarea></label>
+        <label>Next step<textarea name="next" rows="2" placeholder="What comes next?"></textarea></label>
+        <label>Confirmed progress<textarea name="progress" rows="2" placeholder="Where did you leave off?"></textarea></label>
+        <details id="more"><summary>Corrections, decisions and scope</summary>
+          <label>Corrections<textarea name="corrections" rows="2"></textarea></label>
+          <label>Decisions<textarea name="decisions" rows="2" placeholder="Background only. Never grants permission."></textarea></label>
+          <label>Scope and limits<textarea name="scope" rows="2"></textarea></label>
+        </details>
+        <div class="row"><button class="primary" id="save" disabled>Save brief</button><button type="button" class="link" id="revert" disabled>Discard edits</button></div>
+        <p id="saved" role="status"></p>
+      </form>
+    </aside>
+    <article>
+      <span class="eyebrow">Workspace</span>
+      <h1 id="title">What are we working on?</h1>
+      <p id="intro">Create a project on the left. You can write the brief before connecting a model.</p>
+      <div id="project" hidden>
+        <div class="row"><label class="spacer" for="threads">Conversation</label><button id="fresh" class="link">+ New conversation</button></div>
+        <select id="threads"></select>
+        <div id="messages" tabindex="0" aria-label="Conversation replies" hidden></div>
+        <div class="row" id="running" hidden><strong role="status" id="step">Working locally…</strong><button id="stop">Stop</button></div>
+        <form id="compose">
+          <label for="task">Your task</label>
+          <textarea id="task" rows="5" maxlength="16000" required placeholder="Describe the result you want. Include any constraints."></textarea>
+          <div class="row">
+            <label class="spacer">How to work<select id="mode">
+              <option value="solo">One answer</option>
+              <option value="adaptive">Choose steps for me</option>
+              <option value="round">Plan, draft and check</option>
+              <option value="pair">Draft and check</option>
+            </select></label>
+            <label class="spacer">Model<select id="pick"><option value="">Auto for each step</option></select></label>
+          </div>
+          <label class="check"><input type="checkbox" id="include"> Include this project’s saved brief</label>
+          <label class="check"><input type="checkbox" id="prior"> Include recent messages from this conversation</label>
+          <div class="row"><button class="primary" id="plan">Preview task →</button><small id="hint">Review before anything runs.</small></div>
+        </form>
+        <section id="review" hidden aria-labelledby="reviewTitle">
+          <h2 tabindex="-1" id="reviewTitle">Review this task</h2>
+          <div id="lineup"></div>
+          <p id="policy"></p>
+          <details open><summary>What the models receive</summary><div id="context"></div></details>
+          <p>Each later step also receives the earlier replies in this task. A model may load temporarily. No files are changed by this chat.</p>
+          <div class="row"><button id="start" class="primary">Approve and run locally</button><button id="cancel">Back to editing</button></div>
+        </section>
+      </div>
+    </article>
+  </div>
+  <footer>Flux · Private preview · No automatic cloud fallback</footer>
+</main>
+</body>
+</html>

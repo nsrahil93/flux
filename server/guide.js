@@ -140,6 +140,10 @@ export function mountGuide(app, wrap, overrides = {}) {
   const memory=overrides.memory??(process.env.FLUX_WORKSPACE==='1'&&!Object.keys(overrides).length?loadedMemory:null);
   const offers=new Map(),reviews=new Map();
   let testing=false,transferring=false,transferRevision=0;
+  // Round 79 r6: samples, downloads and project runs share one local runtime.
+  // While a project run is active, setup work waits. It never makes a run fail.
+  const runActive=overrides.busy??(()=>app.locals?.roomBusy?.()===true);
+  const quiet=()=>{if(runActive())fail('A Flux task is running on this computer. Wait for it to finish, then try this setup step again.')};
   const put=(store,value)=>{
     const id=randomUUID(),now=deps.now();
     for(const [key,entry] of store)if(entry.expires<=now)store.delete(key);
@@ -264,6 +268,7 @@ export function mountGuide(app, wrap, overrides = {}) {
     const grant=reviews.get(body.ticket);
     if(!grant||grant.tag!==body.tag||grant.sizeGB!==body.sizeGB)fail('Review the exact model and size again.',403);
     if(transferring||testing)fail('Wait for the current local work to finish.');
+    quiet();
     // Reserve synchronously before any device read. Other tabs must rescan.
     transferring=true;transferRevision++;reviews.clear();offers.clear();
     const clock=watchTransfer(signal);
@@ -292,6 +297,7 @@ export function mountGuide(app, wrap, overrides = {}) {
           emit({phase:'part',bytes:e.bytes,total:e.total});
         }else if(['checking','contacting','verifying'].includes(e.phase))emit({phase:e.phase});
       };
+      quiet();
       emit({phase:'starting'});
       const row=await download({tag:grant.tag,sizeGB:grant.sizeGB,signal,
         recheck:()=>permission(grant,signal),validateTime:()=>{
@@ -329,6 +335,7 @@ export function mountGuide(app, wrap, overrides = {}) {
       fail('Check this computer again before testing the suggested model.');
     if (transferring)fail('Wait for the current model download to finish.');
     if (testing) fail('Wait for the previous sample to finish first.');
+    quiet();
     grants.delete(ticket);
     testing = true;
     try {
@@ -352,6 +359,7 @@ export function mountGuide(app, wrap, overrides = {}) {
       const start = deps.now();
       const {prompt,answer}=samples[example];
       let reply;
+      quiet();
       try {
         reply = await deps.turn({model,...(memory?{measureMemory:true}:{}), expectedSize:row?.size, expectedDigest:localVersion(row)?.digest, signal, system:'Follow the one instruction in the sample. No tools.',prompt});
       } catch {

@@ -111,7 +111,15 @@ if(workMode) {
     next();
   });
   mountRoom(app,wrap);
-  (await import('./guide.js')).mountGuide(app,wrap);
+  // No sample, download, or server-control routes in this private workspace.
+  app.get('/',(_,res)=>res.sendFile(path.join(root,'web/local.html')));
+  app.get('/api/room/setup',wrap(async(_,res)=>{
+    const enabled=()=>getSetting('personalSettings',{}).localEnabled===true;
+    if(!enabled())return res.status(409).json({error:'Turn on local access to see your models.'});
+    const info=await (await import('./lmStudio.js')).setup();
+    if(!enabled())return res.status(409).json({error:'Local access is off.'});
+    res.json(info);
+  }));
   (await import('./workbench.js')).mountWorkbench(app,wrap);
   app.use('/api/yes',yesOptions);
 } else {
@@ -119,7 +127,7 @@ if(workMode) {
   mountYes(app,wrap);
 }
 if(!workMode)app.get('/practice',(_,res)=>res.sendFile(path.join(root,'desk/web/today.html')));
-app.get('/api/health',(_,res)=>res.json({workspace:workMode?'flux-workspace':'flux-preview',modelsEnabled,pid:process.pid}));
+app.get('/api/health',(_,res)=>res.json({workspace:workMode?'flux-workspace':'flux-preview',modelsEnabled,pid:process.pid,preview:process.env.FLUX_PRIVATE_COPY}));
 app.use(['/api/engine','/api/models','/api/cloud','/api/embed','/api/chat'],(req,res,next)=>{
   if(!modelsEnabled) return res.status(403).json({error:'Model connections are locked in practice.'});
   next();
@@ -180,6 +188,15 @@ app.get('/api/projects', wrap(async (req, res) => res.json(workMode?H.listProjec
 app.post('/api/projects', wrap(async (req, res) => res.json({ id: H.createProject(req.body) })));
 app.put('/api/projects/:id', wrap(async (req, res) => { H.updateProject(Number(req.params.id), req.body); res.json({ ok: true }); }));
 app.delete('/api/projects/:id', wrap(async (req, res) => { H.deleteProject(Number(req.params.id)); res.json({ ok: true }); }));
+// Preview continuity: the project brief, read and edited by the user only.
+app.get('/api/projects/:id/brief', wrap(async (req, res) => { const b = H.getProjectBrief(Number(req.params.id)); if (!b) return res.status(404).json({ error: 'Project unavailable.' }); res.json({ ...b, text: H.projectBriefText(b.project_id) }); }));
+app.put('/api/projects/:id/brief', wrap(async (req,res)=>{
+  if(!workMode||req.get('X-Flux')!=='workspace'||req.get('origin')!=='http://'+req.get('host'))
+    return res.status(403).json({error:'Edit your brief in this workspace.'});
+  if(app.locals.roomBusy?.())return res.status(409).json({error:'Stop or finish the current task before editing its context.'});
+  const brief=H.updateProjectBrief(Number(req.params.id),req.body||{});
+  res.json({...brief,text:H.projectBriefText(brief.project_id)});
+}));
 app.post('/api/projects/:id/steps', wrap(async (req, res) => { H.addStep(Number(req.params.id), req.body.text); res.json({ ok: true }); }));
 app.put('/api/steps/:id', wrap(async (req, res) => { H.setStep(Number(req.params.id), req.body); res.json({ ok: true }); }));
 app.delete('/api/steps/:id', wrap(async (req, res) => { H.deleteStep(Number(req.params.id)); res.json({ ok: true }); }));

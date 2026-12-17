@@ -1,6 +1,6 @@
 // A preview and a run must produce the same lineup from the same inputs.
 // No model calls, performance assumptions, or user-provided role instructions.
-import {assessRequest,performance,byEvidence,describeReview} from './reviewPolicy.js';
+import {assessRequest,performance,byEvidence,describeReview,learningFromHistory} from './reviewPolicy.js';
 
 const providers = {codex:'Codex',claude:'Claude',local:'Local model'};
 export const manualDefaults = {orchestrator:'codex',builder:'claude',auditor:'codex',specialist:'claude'};
@@ -168,6 +168,47 @@ function reviewLimit(models,primary,versions) {
     : 'Flux could not confirm a second local version. The same model will check its own work.';
 }
 
+// Round 79 r6: every step records why its model or provider was chosen and
+// which alternatives were ruled out, in plain words. The record sits beside
+// the turns. It is never sent to a model and never changes a choice.
+const matched=skill=>skill===general?'No specific task pattern matched.':'The request matched '+skill.name+'.';
+const namesOnly='Installed model names are hints only. No measured results were used.';
+const drafts=role=>role==='Orchestrator'||role==='Builder';
+const entry=(t,why,excluded)=>({stage:t.stage,role:t.role,provider:t.provider,...(t.model?{model:t.model}:{}),why,excluded});
+function explainLocal(t,{skill,second,order,ranked,primary,versions,preferred,scope}){
+  const valid=name=>/^[a-f0-9]{64}$/.test(versions.get(name)||'');
+  const sameFile=(a,b)=>valid(a)&&valid(b)&&versions.get(a)===versions.get(b);
+  const chosen=t.model,lead=chosen===primary;
+  const count=order.length+(order.length===1?' installed model':' installed models');
+  const why=lead&&drafts(t.role)?
+    matched(skill)+' '+chosen+' ranked first of '+count+' by name'+(chosen===preferred?' and is your preferred model':'')+'. '+namesOnly:
+    !lead?chosen+' is a different verified local version from the builder, so it reviews.'+
+      (t.role==='Specialist'?' It ranked first for '+(second||skill).name+' among the remaining versions.':''):
+    order.length===1?'Only one installed model is available, so it also fills this role as a self-check.':
+    'No other verified local version is available, so the builder model also fills this role as a self-check.';
+  const excluded=order.filter(name=>name!==chosen).map(name=>({name,reason:
+    sameFile(name,chosen)?'Another name for the chosen model file.':
+    !ranked.includes(name)?(valid(name)?'Another name for '+(ranked.find(r=>sameFile(r,name))||'a listed model')+'.':
+      'Its version could not be confirmed, so it cannot count as a separate model.'):
+    !drafts(t.role)&&name===primary?'It drafts this work, so it does not review it.':
+    drafts(t.role)?'Ranked lower by installed model name for '+skill.name+'.':'Ranked lower by installed model name for this review.'}));
+  if(scope==='local'||scope==='first')for(const id of ['codex','claude'])excluded.push({name:providers[id],
+    reason:scope==='local'?'Local only keeps every step on this computer.':'Local first keeps this run on this computer.'});
+  return entry(t,why,excluded);
+}
+function explainHosted(t,{skill,lead,connected,solo,mixed}){
+  const id=t.provider,rival=other(id);
+  const why=mixed?'A mixed team uses a connected hosted reviewer. '+providers[id]+' was the first one available.':
+    id===lead&&(drafts(t.role)||solo)&&(t.role!=='Orchestrator'||solo)?matched(skill)+' '+providers[id]+
+      (solo?(connected.size===1?' is the only connected provider.':' takes the single turn.'):
+       id===skill.provider?' is the default builder for '+skill.name+'.':' builds because '+providers[skill.provider]+' is not connected.'):
+    providers[id]+' is the other connected provider, so the builder and the reviewer differ.';
+  const excluded=[{name:providers[rival],reason:!connected.has(rival)?'Not connected.':
+    mixed||solo?'Not needed for this team.':rival===lead?'It builds this work, so it does not review it.':'It reviews this work.'}];
+  if(!mixed)excluded.push({name:'Local models',reason:'This team uses hosted providers.'});
+  return entry(t,why,excluded);
+}
+
 // The same selected model still performs both passes and earns no
 // independent credit. Explain when another installed name was unverified.
 function describeLocalFallback(review,turns,names,versions){
@@ -188,7 +229,7 @@ export function reviewTeam(turns,text,{evidence=[],connections={},...options}={}
   const author=options.target?turns.at(-1):turns.find(t=>t.role==='Builder')||turns[0];
   const model=author.model||connections[author.provider]?.model;
   const review=describeReview(assessRequest(text,skill.name,options),turns,
-    performance(evidence,skill.name,author.provider,model),options.dynamic?'Flux chose these roles for this request.':'');
+    performance(evidence,skill.name,author.provider,model),options.dynamic?'Flux chose these roles for this request.':'',connections);
   return describeLocalFallback(review,turns,options.localModels,options.localVersions);
 }
 
@@ -200,16 +241,19 @@ function adaptiveTeam({text,target,skill,second,dynamicScope,connected,localMode
     target:model?{provider,model}:{provider},
     history:performance(evidence,skill.name,provider,model||connections[provider]?.model)
   });
-  const rank=(a,b)=>byEvidence(b.history)-byEvidence(a.history);
+  // With learning off the qualified default order stands (stable sort).
+  const rank=(a,b)=>learningFromHistory?byEvidence(b.history)-byEvidence(a.history):0;
   const hosted=[skill.provider,other(skill.provider)].filter(id=>connected.has(id)).map(id=>candidate(id)).sort(rank);
+  const order=local?localChoices(skill,localModels,localModel):[];
   const installed=local?localTeam(
-    localChoices(skill,localModels,localModel).map(m=>candidate('local',m)).sort(rank),
+    order.map(m=>candidate('local',m)).sort(rank),
     localVersions,c=>c.target.model):[];
   const [lead,...others]=local?installed:hosted;
   const reviewers=mixed?hosted:others;
   if(mixed&&!reviewers.length)fail('The hosted reviewer is unavailable. Preview Local only for a private team.',409);
   const history=lead.history;
-  const recentTrouble=history.total>0&&history.passed/history.total<0.8;
+  // Learning off: any verified failure adds review; wins cannot remove it.
+  const recentTrouble=learningFromHistory?history.total>0&&history.passed/history.total<0.8:history.total-history.passed>0;
   const thorough=assessment.requiresHuman||assessment.complexity==='complex'||recentTrouble;
   const needsReview=thorough||assessment.complexity==='standard'||mixed;
   const reviewer=reviewers[0]||lead;
@@ -233,12 +277,15 @@ function adaptiveTeam({text,target,skill,second,dynamicScope,connected,localMode
     if(assignment)add('Builder',lead,'Resolve the review comments. Return the complete corrected file.');
   }else why.push('One response saves an extra turn.');
   if(needsReview&&local&&!mixed&&reviewer===lead)why.push(reviewLimit(localModels,lead.target.model,localVersions));
-  const review=describeLocalFallback(describeReview(assessment,turns,history,why.join(' ')),turns,localModels,localVersions);
+  const review=describeLocalFallback(describeReview(assessment,turns,history,why.join(' '),connections),turns,localModels,localVersions);
   const name=lead.target.model||providers[lead.target.provider];
   const boundary=dynamicScope==='first'?'Local first keeps this run on your computer. Hosted help needs a new preview and approval.':
     dynamicScope==='local'?'Every turn stays on this computer.':mixed?
       'Hosted reviewers receive your request, selected history and earlier replies.':'Using hosted providers.';
-  return {turns,review,reason:name+' handles '+skill.name+'. '+boundary};
+  const basis={skill,second,order,ranked:installed.map(c=>c.target.model),primary:lead.target.model,versions:localVersions,
+    preferred:localModel,scope:dynamicScope,lead:lead.target.provider,connected,solo:turns.length===1,mixed:false};
+  const selection=turns.map(t=>t.provider==='local'?explainLocal(t,basis):explainHosted(t,{...basis,mixed}));
+  return {turns,review,reason:name+' handles '+skill.name+'. '+boundary,selection};
 }
 
 export function chooseTeam({text='',target,dynamic=false,dynamicScope='hosted',assignments={},mode='round',
@@ -259,9 +306,10 @@ export function chooseTeam({text='',target,dynamic=false,dynamicScope='hosted',a
     evidence,connections,context,reviewRequired,assignment});
   const solo=mode==='solo', parallel=mode==='parallel';
   const roles=mode==='pair'?['builder','auditor']:solo?['orchestrator']:['orchestrator','builder','auditor',...(parallel?['specialist']:[])];
-  let chosen,reason,models={};
+  let chosen,reason,models={},explain=t=>entry(t,'You assigned '+(t.provider==='local'&&t.model?'the local model '+t.model:providers[t.provider])+' to this role.',[]);
   if (useLocal) {
-    const ranked=localTeam(localChoices(skill,localModels,localModel),localVersions);
+    const order=localChoices(skill,localModels,localModel);
+    const ranked=localTeam(order,localVersions);
     const primary=ranked[0],alternate=ranked[1]||primary;
     const options=localChoices(second||skill,ranked,localModel);
     // Keep the reviewer out of both draft roles when only two local
@@ -269,6 +317,8 @@ export function chooseTeam({text='',target,dynamic=false,dynamicScope='hosted',a
     const specialist=dynamicScope==='mixed'?options.find(m=>m!==primary)||primary:
       options.find(m=>m!==primary&&m!==alternate)||primary;
     models={orchestrator:primary,builder:primary,specialist,auditor:alternate};
+    const context={skill,second,order,ranked,primary,versions:localVersions,preferred:localModel,scope:dynamicScope,connected,solo,mixed:true};
+    explain=t=>t.provider==='local'?explainLocal(t,context):explainHosted(t,{...context,lead:t.provider});
     chosen={orchestrator:'local',builder:'local',specialist:'local',auditor:'local'};
     const why=skill===general?'No specific task pattern matched.':'The request matched '+skill.name+'.';
     reason=why+' Flux chose '+primary+' using installed model names'+(primary===localModel?' and your preference':'')+'. ';
@@ -288,6 +338,7 @@ export function chooseTeam({text='',target,dynamic=false,dynamicScope='hosted',a
     if (!solo && connected.size<2) fail('A separate reviewer needs both Codex and Claude. Connect both or choose Solo.',409);
     const lead=connected.has(skill.provider)?skill.provider:[...connected][0];
     chosen={orchestrator:solo?lead:other(lead),builder:lead,auditor:other(lead),specialist:other(lead)};
+    explain=t=>explainHosted(t,{skill,lead,connected,solo,mixed:false});
     const why=skill===general?'No specific task pattern matched.':'The request matched '+skill.name+'.';
     reason=why+' '+(solo
       ? providers[lead]+(connected.size===1?' is the only connected provider.':' takes the single turn.')
@@ -311,10 +362,12 @@ export function chooseTeam({text='',target,dynamic=false,dynamicScope='hosted',a
     const key=role.toLowerCase(),provider=chosen[key];
     return {role,provider,task,stage,...(provider==='local'&&models[key]?{model:models[key]}:{})};
   };
-  if(mode==='pair') return {reason,turns:[
-    turn('Builder',1,'Produce a draft from the request and any agreed plan. '+skill.build),
-    turn('Auditor',2,'Review the draft against the original request and deliver the corrected final answer. '+skill.check)
-  ]};
+  if(mode==='pair'){
+    const pair=[
+      turn('Builder',1,'Produce a draft from the request and any agreed plan. '+skill.build),
+      turn('Auditor',2,'Review the draft against the original request and deliver the corrected final answer. '+skill.check)];
+    return {reason,turns:pair,selection:pair.map(explain)};
+  }
   const turns=[turn('Orchestrator',1,solo
     ? 'Answer the request directly in one turn. '+skill.build
     : 'Define the goal, constraints and success criteria. Give the team a concise plan for the requested output.')];
@@ -331,5 +384,31 @@ export function chooseTeam({text='',target,dynamic=false,dynamicScope='hosted',a
       : 'Check the draft against the original request and give the builder specific corrections. '+skill.check));
     if(!parallel) turns.push(turn('Builder',4,'Deliver the final answer, incorporating supported review corrections. Flag anything that still needs verification.'));
   }
-  return {reason,turns};
+  return {reason,turns,selection:turns.map(explain)};
+}
+
+// Choose again for each job in the proposed plan. A new device state can
+// stop this plan, but only a new preview may substitute a model.
+export function planOnMac(roster,{text,target,localModels,mode}) {
+  const [skill,second]=matchSkills(text,target);
+  const code='qwen/qwen3-coder-next',generalist='qwen/qwen3.6-35b-a3b';
+  const select=job=>['coding','quality assurance','data analysis'].includes(job.name)?code:generalist;
+  const builder=select(skill);
+  const turns=roster.turns.map(t=>{
+    let preferred=builder;
+    if(t.role==='Orchestrator'&&mode!=='solo'&&roster.turns.length>1)preferred=generalist;
+    if(t.role==='Specialist')preferred=select(second||skill);
+    // No binary hashes in the native inventory. A reviewer must remain
+    // the author doing a self-check, even if a second model is installed.
+    const model=localModels.includes(preferred)?preferred:localModels[0];
+    if(!model||t.provider!=='local')fail('Review the available local models again.',409);
+    const why=t.role==='Auditor'?'The author checks its own work. No independent review is claimed.':
+      model!==preferred?'The preferred model is unavailable or held for memory. This one fits.':
+      preferred===code?'Selected for code, analysis or technical review.':
+      t.role==='Orchestrator'&&roster.turns.length>1?'Selected to plan the work.':'Selected for general reasoning and writing.';
+    return {turn:{...t,model},reason:entry({...t,model},why,localModels.filter(n=>n!==model)
+      .map(name=>({name,reason:'Another model was preferred for this role.'})))};
+  });
+  return {...roster,turns:turns.map(r=>r.turn),selection:turns.map(r=>r.reason),
+    reason:'Flux chose each step from models that fit on this Mac. Steps run one at a time. No online fallback.'};
 }

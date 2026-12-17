@@ -4,8 +4,9 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {db,dataDir,now,logActivity} from './db.js';
 import {createProject} from './harness.js';
-import {createVault,registrationChecks,onlyRequestedFields,matchesRequestedValue} from './vault.js';
-import {savedReplyDigest,recordVerifiedOutcome,reconcilePastScores,assessRequest,structureChanged,distinctMembers,localPair,localDisplay,localComparison} from './reviewPolicy.js';
+import {createVault,registrationChecks,onlyRequestedFields,matchesRequestedValue,structureIssue,savedFileIssue} from './vault.js';
+import {shownReview} from './reviewPolicy.js';
+import {savedReplyDigest,recordVerifiedOutcome,reconcilePastScores,assessRequest,structureChanged,distinctMembers,localPair,localDisplay,localComparison,reportedReview} from './reviewPolicy.js';
 
 import {sameAssignment} from './continuation.js';
 import {meetsChoice,choiceField,fileRequirement,revisionNeeded,reviseBeforeSaving,exactGoals,numericPlan,ruleSummary,reviewTarget,statement,verifiedStatement,compareReview,firstDifference,privateContent as privateReply} from './reviewCheck.js';
@@ -79,8 +80,23 @@ function mustRevise(t,original){
  const goals=exact(t,original);
  const plan=numericPlan(t,original,goals);
  if(revisionNeeded(t,original,goals,plan))return true;
- return !plan&&fileRequirement(t,original)?.unclear===true;
+ const required=!plan&&fileRequirement(t,original);
+ // Round 79 r12: a requirement may itself ask for a hold
+ // (a whole-document rewrite): never written or credited in the app.
+ return required?.unclear===true||required?.needsRevision===true;
 }
+// Round 79 r7: the edit rules may say why a task is held and what to ask
+// the user for. Both are plain text written by Flux, never file content.
+function holdDetail(t,original){
+ const plan=numericPlan(t,original,exact(t,original));
+ const source=plan?(plan.needsRevision?plan:null):fileRequirement(t,original);
+ const text=v=>typeof v==='string'&&v.length>0&&v.length<=400&&!/[\r\n]/.test(v)?v:null;
+ return {why:text(source?.why),ask:source?.unclear||source?.needsRevision?text(source.ask):null};
+}
+// A hold that only lacks the exact intent still gets a team draft to show.
+// The draft is never saved: every save path checks mustRevise again.
+const draftHolds=['no-result-check','free-value'];
+const structureNote=issue=>issue+' Nothing was saved. Your file is unchanged.';
 // The user can revise the task. A speaker, a continuation, or a preview
 // cannot change which numbers were due or who must supply them.
 function storedNumberRule(t,original){
@@ -113,7 +129,7 @@ function savedPair(project,run){
 }
 // Use the assignment delivered to this run, even after Undo or a later
 // task revision. A receipt records the save. It cannot supply permission.
-function savedAssignment(project,row,path,before,task){
+function savedAssignment(project,row,path,before,task,allowHeld=false){
   const request=db.prepare("SELECT id,body,meta FROM room_lines WHERE room=? AND run=? AND provider='you' AND state='done' AND id<? ORDER BY id LIMIT 1");
   const delivered=request.get(row.room,row.run,row.id);
   const here=JSON.parse(delivered.meta),point=here.checkpoint;
@@ -139,36 +155,67 @@ function savedAssignment(project,row,path,before,task){
     original=src.content;
   }
   if(typeof original!=='string'||(before===null?original!=='':digest(original)!==before))return false;
-  const context={project,key:a.key,version:a.version,title:a.title,base:before,path};
-  if(a.needsRevision||mustRevise(context,before===null?undefined:original))return false;
-  return {a,original,context};
+  // Round 79 r16: the required text the team was given ("Required checks"
+  // in the delivered request) is part of the request, as on the live save
+  // path. "Mark as ready" with required text "READY" saves "READY"; without
+  // it, a reopened check read the request differently and dropped the credit.
+  const asked=parts.slice(parts.findIndex(l=>l.startsWith('Task revision '+a.version+'. Owner: '))+1).find(l=>l.startsWith('Required checks: {'));
+  let contains;
+  try{const r=asked&&JSON.parse(asked.slice('Required checks: '.length).replace(/\.$/,''));if(Array.isArray(r?.contains)&&r.contains.length===1&&typeof r.contains[0]==='string')contains=r.contains[0]}catch{}
+  const context={project,key:a.key,version:a.version,title:a.title,base:before,path,...(contains?{contains}:{})};
+  // A request the rules hold today gives no permission. The caller that
+  // re-checks the saved bytes may still ask for the original and its context.
+  const held=!!a.needsRevision||mustRevise(context,before===null?undefined:original);
+  if(held&&!allowHeld)return false;
+  return {a,original,context,...(held?{held:true}:{})};
 }
-function validPastFile(project,receipt,task){
+// Round 79 r7 (Build Spec 3.5): a save an earlier build made of a .json,
+// .yaml or .yml file keeps its record, its bytes and its Undo. Its checked
+// status and its credit are recomputed on every open: the saved result must
+// match its recorded fingerprint and pass the same parse check as a new save.
+const structured=file=>/\.(?:json|ya?ml)$/i.test(file);
+const unverifiedSave={kind:'unverified',text:'Flux could not verify this saved file against its record.'};
+// {valid, issue}: issue is set when the saved result itself is the reason.
+function pastFile(project,receipt,task){
  try{
    const row=db.prepare(`SELECT l.id,l.room,l.run,l.body FROM room_verified_results v
     JOIN room_lines l ON l.id=v.line AND l.run=v.run JOIN rooms m ON m.id=l.room
     WHERE v.check_id=? AND v.passed=1 AND m.project=? AND l.state='done'`)
      .get(receipt.proposalId,project);
-   const request=row&&savedAssignment(project,row,receipt.path,receipt.before,task);
-   if(!request)return false;
+   const request=row&&savedAssignment(project,row,receipt.path,receipt.before,task,true);
+   if(!request)return {valid:false};
    // A successful review of a whole file is insufficient for a single
    // setting. Reconstruct the original and final versions even after Undo.
    const {context,original}=request;
+   let content;
+   if(structured(receipt.path)){
+     // Before any early pass below, and before asking whether the request
+     // would be allowed today: the reply that was saved must still produce
+     // the recorded bytes, and those bytes must parse. A broken saved file
+     // is reported as that, whatever the request rules now say.
+     content=reviewContents(context,original,row.body);
+     if(content===null||digest(content)!==receipt.after)return {valid:false,issue:unverifiedSave};
+     const issue=savedFileIssue(receipt.path,content);
+     if(issue)return {valid:false,issue};
+   }
+   if(request.held)return {valid:false};
    const names=limitedTo(context,receipt.before===null?undefined:original);
    const requirement=fileRequirement(context,original);
-   if(!names.length&&!requirement)return true;
-   const content=reviewContents(context,original,row.body);
-   if(content===null||digest(content)!==receipt.after)return false;
-   if(!onlyRequestedFields(receipt.before===null?undefined:original,content,names))return false;
-   if(!matchesRequestedValue(content,requirement,original))return false;
-   if(requirement?.kind==='status')return onlyRequestedFields(original,content,['state']);
-   if(requirement?.kind==='clock'||requirement?.kind==='line')return true;
+   if(!names.length&&!requirement)return {valid:true};
+   content??=reviewContents(context,original,row.body);
+   if(content===null||digest(content)!==receipt.after)return {valid:false};
+   if(!onlyRequestedFields(receipt.before===null?undefined:original,content,names))return {valid:false};
+   if(!matchesRequestedValue(content,requirement,original))return {valid:false};
+   if(requirement?.kind==='status')return {valid:onlyRequestedFields(original,content,['state'])};
+   if(requirement?.kind==='clock'||requirement?.kind==='line'||requirement?.kind==='scope')return {valid:true};
    const proposed=JSON.parse(content);
-   return exact(context,original).every(g=>proposed[g.field]===g.value);
- }catch{return false}
+   return {valid:exact(context,original).every(g=>proposed[g.field]===g.value)};
+ }catch{return {valid:false}}
 }
+const validPastFile=(project,receipt,task)=>pastFile(project,receipt,task).valid;
 const fileReviewLabel='Flux could not confirm permission for this saved change.';
-const unconfirmedFile=c=>({...c,whole:true,available:false,matches:false,filePermissionIssue:true,label:fileReviewLabel});
+const unconfirmedFile=(c,issue)=>({...c,whole:true,available:false,matches:false,filePermissionIssue:true,
+ label:issue?issue.text:fileReviewLabel,...(issue?{savedStructure:issue.kind}:{})});
 // Recompute an earlier numeric agreement from its actual assignment,
 // source, delivered replies and reviewer. A disk receipt remains a record
 // of what was written. It cannot certify the calculation on its own.
@@ -208,8 +255,10 @@ function displayedReceipt(project,r){
  if(r.team?.matchesFinal&&r.proposalId&&db.prepare(
     'SELECT 1 FROM temp.unmatched_scores WHERE check_id=?').get(r.proposalId))
    r={...r,team:{...r.team,unconfirmed:true}};
- if(r.action==='apply'&&r.team?.unconfirmed&&!r.comparison?.field&&!validPastFile(project,r)){
-   return {...r,team:{...r.team,filePermissionIssue:true},comparison:unconfirmedFile(r.comparison)};
+ if(r.action==='apply'&&r.team?.unconfirmed&&!r.comparison?.field){
+   const past=pastFile(project,r);
+   if(!past.valid)return {...r,team:{...r.team,filePermissionIssue:true,...(past.issue?{savedStructure:past.issue.kind}:{})},
+     comparison:unconfirmedFile(r.comparison,past.issue)};
  }
  const c=r.comparison;
  if(r.action==='apply'&&c?.field&&c.matches&&!r.manualDifference&&
@@ -251,7 +300,7 @@ function draftComparison(review,check,content){
 const answeredQuestion='Review only. The reply is in team chat. Nothing was saved.';
 function asTask(t){
  const current=vault.read(t.project,t.path);
- const row={...t,exactChecks:exact(t,current?.content),reviewRequired:!!t.reviewRequired,checks:JSON.parse(t.checks),review:t.review?JSON.parse(t.review):null};
+ const row={...t,exactChecks:exact(t,current?.content),reviewRequired:!!t.reviewRequired,checks:JSON.parse(t.checks),review:t.review?shownReview(JSON.parse(t.review),t.run):null};
  // A failed reply without a new file keeps its own explanation. Only a
  // pending proposal can require personal recovery after an upgrade.
  delete row.numberRule;
@@ -266,7 +315,8 @@ function asTask(t){
    const rule=numericPlan(t,current?.content,row.exactChecks);
    const missing=fileRequirement(t,current?.content);
    const literal=missing?.unclear&&/\.json$/i.test(t.path)&&/\b(?:to|with|as)\b/i.test(t.title);
-   row.calculation=t.receipt||t.status==='checked'?'':rule?.kind==='clarify'?
+   const question=holdDetail(t,current?.content).ask;
+   row.calculation=t.receipt||t.status==='checked'?'':question?'Review only. Nothing will be saved. '+question:rule?.kind==='clarify'?
      'Nothing will be saved. Flux cannot confirm permission to make this change.':
      missing?.unclear&&missing.kind==='clock'?'Review only. Nothing will be saved. Specify one time in this file and its replacement.':
      literal?'Review only. Nothing will be saved. Name the existing setting and put the new text in quotes.':
@@ -293,15 +343,26 @@ function asTask(t){
  // condition. Verify it against the original assignment, not the output.
  const oldResult=t.status==='checked'&&!row.comparison?.field&&t.run&&
    db.prepare('SELECT check_id FROM room_verified_results WHERE run=? AND passed=1').get(t.run);
- const past=oldResult&&validPastFile(t.project,{path:t.path,before:t.base,after:t.after,proposalId:oldResult.check_id},t);
+ const pastCheck=oldResult?pastFile(t.project,{path:t.path,before:t.base,after:t.after,proposalId:oldResult.check_id},t):null;
+ const past=pastCheck?.valid===true;
  if(past&&row.needsRevision)delete row.needsRevision;
- const checkPermission=t.status==='checked'&&!row.comparison?.field&&(row.needsRevision||(oldResult&&!past));
+ // Round 79 r7: whoever saved it and whether or not it earned credit, a
+ // checked .json, .yaml or .yml file must still match its recorded
+ // fingerprint and parse. The file, its receipt and Undo are left alone.
+ let saved=pastCheck?.issue??null;
+ if(!saved&&t.status==='checked'&&row.status!=='stale'&&structured(t.path)){
+   const content=typeof t.draft==='string'&&digest(t.draft)===t.after?t.draft:current?.hash===t.after?current.content:null;
+   saved=content===null?unverifiedSave:savedFileIssue(t.path,content);
+ }
+ const checkPermission=t.status==='checked'&&(saved?true:!row.comparison?.field&&(row.needsRevision||(oldResult&&!past)));
  if(checkPermission||(t.status==='checked'&&row.comparison?.field&&row.comparison.matches&&
     !validPastNumber(t.project,t.path,t.base,row.comparison,t))){
    if(checkPermission){
      row.filePermissionIssue=true;
-     row.comparison=unconfirmedFile(row.comparison);
-     row.review={kind:'unverified',filePermissionIssue:true,label:'Check the saved file',reason:fileReviewLabel,requiresHuman:true};
+     row.comparison=unconfirmedFile(row.comparison,saved);
+     row.review={kind:'unverified',filePermissionIssue:true,label:'Check the saved file',reason:saved?saved.text:fileReviewLabel,requiresHuman:true,
+       ...(saved?{savedStructure:saved.kind}:{})};
+     if(saved)row.savedStructure=saved.kind;
    }else{
      row.comparison=pastComparison(row.comparison);
      row.review={kind:'unverified',numberUnverified:true,label:'Check the saved number',reason:'The original calculation needs another look.',requiresHuman:true};
@@ -310,7 +371,8 @@ function asTask(t){
    if(row.status!=='stale'){
      row.status='blocked';row.savedReviewIssue=true;
      row.calculation='';
-     row.note='Your saved file is still here. Check Undo in the receipt below first. You can revise the task for another review.';
+     row.note=saved?'Your saved file is still here and was not changed. '+saved.text+' Check Undo in the receipt below first. You can revise the task for another review.':
+       'Your saved file is still here. Check Undo in the receipt below first. You can revise the task for another review.';
    }
  }
  if(!row.filePermissionIssue&&['draft','blocked'].includes(row.status)&&row.comparison?.whole&&
@@ -332,6 +394,16 @@ function asTask(t){
  if(unbound&&row.status!=='stale'){
    row.localDraftIssue='unbound';row.status='blocked';row.proposal=null;row.checks=[];
    row.note=unboundNote;delete row.difference;
+ }
+ // Round 79 r7: a pending draft approved by an earlier build may no longer
+ // parse as its file type. Show it with the reason and withdraw the approval.
+ if(row.status==='draft'&&t.proposal&&typeof t.draft==='string'){
+   const issue=structureIssue(t.path,t.draft);
+   if(issue){
+     row.status='blocked';row.proposal=null;row.note=structureNote(issue);
+     row.checks=[...(Array.isArray(row.checks)?row.checks:[]).filter(c=>c?.label!=='Valid YAML'&&c?.label!=='Valid JSON'),
+       {kind:'static',text:'',label:/\.json$/i.test(t.path)?'Valid JSON':'Valid YAML',ok:false,structure:issue}];
+   }
  }
  // An older pending preview can contain a now-disallowed change.
  // Keep it visible for correction but do not offer the old approval.
@@ -431,17 +503,19 @@ export function prepareAssignment(body,project,id,privateContent){
  checkAttempt(t,body.assignment);
  return bindTask(t,project,body.text,privateContent);
 }
-function bindTask(t,project,text,privateContent){
+function bindTask(t,project,text,privateContent,chatOnly=false){
  const file=writable(t);
  if(text.trim()!==t.title)fail('The request changed. Save it in Work before starting.');
  const fields=[t.title,t.path,t.owner,t.contains,t.excludes,file?.content||'',t.draft||''];
  if(fields.some(privateContent))fail('Check the assignment for personal paths, instructions or keys before sharing.',400);
  const needsRevision=mustRevise(t,file?.content);
+ const hold=needsRevision&&file?holdDetail(t,file.content):null;
+ const draftHold=!chatOnly&&!!hold&&draftHolds.includes(hold.why);
  const requested=exact(t,file?.content);
  const prefix=[
   t.title,
   'Task revision '+t.version+'. Owner: '+t.owner+'. Target: '+t.path+'.',
-  needsRevision?'Read-only task. Answer the request in plain language using the saved file. Keep suggestions separate from the current contents. Do not return a replacement file.':
+  needsRevision&&!draftHold?'Read-only task. Answer the request in plain language using the saved file. Keep suggestions separate from the current contents. Do not return a replacement file.':
   'The final speaker must return exactly one fenced code block with the complete replacement file. No explanations inside the block. If work is incomplete, explain why without a code block.',
   'Required checks: '+JSON.stringify({...rules(t),...(requested.length?{exactNumbers:requested}:{})})+'.',
  ];
@@ -466,7 +540,7 @@ function bindTask(t,project,text,privateContent){
  }
  return {key:t.key,version:t.version,project,title:t.title,path:t.path,prompt,localPrompt,reviewRequired:!!t.reviewRequired,
    custom:t.custom,attempt:t.attempt,hasDraft:!!t.draft,exactChecks:requested,sourceHash:t.base,
-   ...(needsRevision?{needsRevision:true}:{}),numberRule,reviewTarget:target};
+   ...(needsRevision&&!draftHold?{needsRevision:true}:{}),...(draftHold?{draftHold:true,...(hold.ask?{question:hold.ask}:{})}:{}),numberRule,reviewTarget:target};
 }
 // Recreate the original task from current private data, never from the
 // browser or the interrupted draft. No file revision may be silently swapped.
@@ -476,7 +550,13 @@ export function resumeAssignment(assignment,project,room,run,prompt,privateConte
    fail('The task has newer work. Review the latest copy in Work.');
  // Only this exact failed or stopped run can continue. The saved run and
  // byte-for-byte comparison below also support pre-upgrade conversations.
- const binding=bindTask(t,project,t.title,privateContent);
+ let binding=bindTask(t,project,t.title,privateContent);
+ // Round 79 r7: a round an earlier build started as chat only keeps that
+ // brief when it continues, even if the request would now get a team draft.
+ if(binding.draftHold&&binding.prompt!==prompt){
+   const earlier=bindTask(t,project,t.title,privateContent,true);
+   if(earlier.prompt===prompt)binding=earlier;
+ }
  if((assignment.numberRule??null)!==ruleStamp(binding.numberRule))
    fail('The original calculation changed. Review the task again in Work.');
  // Compare only server-built versions. A pre-upgrade local request keeps
@@ -759,8 +839,10 @@ function propose(t,content,automatic=false){
  const line=item.checks.some(x=>x.label==='Change only the requested text'&&!x.ok);
  const reason=clock?wrongClock:line?wrongLine:different?wrongValue:mismatch?'The requested number does not match. '+mismatch.label+'. Nothing was saved.':
    unrelated?otherSettings:'Fix the failed checks and try again.';
+ // Round 79 r7: a result that does not parse as its file type says so first.
+ const structure=item.checks.find(x=>typeof x.structure==='string'&&!x.ok)?.structure;
  db.prepare('UPDATE work_items SET status=?, proposal=?,draft=?,checks=?,note=?,updated=?,attempt=attempt+1,review=? WHERE key=?')
-  .run(status,item.id,content,JSON.stringify(item.checks),item.ok?(comparison&&!comparison.matches?reviewNote(comparison):'Review the private copy.'):reason,now(),review,t.key);
+  .run(status,item.id,content,JSON.stringify(item.checks),item.ok?(comparison&&!comparison.matches?reviewNote(comparison):'Review the private copy.'):structure?structureNote(structure):reason,now(),review,t.key);
  return item;
 }
 // A comment is never a file review. Preserve the earlier author's credit
@@ -823,6 +905,18 @@ function apply(t,id,recovered=false,acceptDifference=false,automatic=false){
      fail('The original local reply changed. Check this task again before saving.');
  }
  const comparison=currentReview(t,t.draft);
+ // Round 79 r13: a number task's result is the
+ // requested arithmetic or a value inside the stated bounds, on every save
+ // path. Accepting a difference from the checked result never writes
+ // another number: that needs a new explicit instruction, a fresh preview
+ // and its own check.
+ // Arithmetic ("Add 5 ms to the draft", "Add a margin between 3 and 9 ms")
+ // has one right result: when Flux could not verify it, or the number is
+ // another one, accepting the difference writes nothing.
+ const arithmetic=limit&&(limit.kind==='increase'||limit.kind==='minimum');
+ if(comparison&&!comparison.matches&&acceptDifference&&limit&&!(limit.kind==='compare'&&limit.choice)&&
+    (arithmetic?!(typeof comparison.expected==='number'&&comparison.actual===comparison.expected):typeof comparison.expected==='number'&&comparison.actual!==comparison.expected))
+   fail('This number differs from the checked result. Revise the task with the exact number, then preview it again. Nothing was saved.',403);
  if(comparison&&!comparison.matches&&!acceptDifference)
    fail('Check the difference from the review before saving your own version.',403);
  const goals=exact(t,original);
@@ -917,10 +1011,41 @@ function recordContents(t,line,original,record){
  const value=localRecord(t,original,line,privateReply);
  return value?.recovered&&digest(value.content)===record.content?value.content:null;
 }
+// Round 79 r6: the saved task records the review its run earned, never the
+// plan. A run that failed, was stopped or was cut off by a quit has no
+// reviewed result, so its task cannot keep "independent". The steps of that
+// run say why: a reviewer that never named its model is "unknown". The plan
+// stays on the request line and in plannedKind.
+function unfinishedReview(review,room,run){
+ if(!review||typeof review!=='object'||Array.isArray(review))return review;
+ const planned=review.kind==='independent'||
+   (review.kind==='unverified'&&review.plannedKind==='independent'&&review.modelIdentity==='pending');
+ if(!planned)return review;
+ let checked=review;
+ try{
+   checked=reportedReview(review,db.prepare("SELECT role,provider,model,state FROM room_lines WHERE room=? AND run=? AND provider IN ('codex','claude','local')").all(room,run))||review;
+ }catch{}
+ if(checked.kind!=='independent'&&checked.modelIdentity!=='pending')return checked;
+ const {plannedReason,...rest}=checked;
+ return {...rest,kind:'unverified',plannedKind:'independent',modelIdentity:'missing',label:'Review not independent',requiresHuman:true,
+   reason:'The run did not finish, so this result has no independent review. A person must review this result.'};
+}
 export function finishRun(binding,run,status,privateContent,modelIssue,usageProvider){
  if(!binding)return;
  const t=byKey(binding.key);
  if(!t||t.version!==binding.version||t.run!==run||t.status!=='running')return;
+ // Before any early return below: a finished run keeps the review its steps
+ // reported, and an unfinished run keeps no independent review at all.
+ {
+   let stored=null;
+   try{stored=JSON.parse(t.review||'null')}catch{}
+   const earned=status==='done'?binding.review:unfinishedReview(binding.review??stored,t.room,run);
+   const text=earned?JSON.stringify(earned):null;
+   if(text&&text!==t.review){
+     db.prepare("UPDATE work_items SET review=? WHERE key=? AND run=? AND status='running'").run(text,t.key,run);
+     t.review=text;
+   }
+ }
  function pause(state,msg){
   db.prepare("UPDATE work_items SET status=?,note=?,updated=? WHERE key=? AND run=? AND status!='checked'")
    .run(state,msg,now(),t.key,run);
@@ -1003,7 +1128,12 @@ export function finishRun(binding,run,status,privateContent,modelIssue,usageProv
   // Only a failed requirement can count against a model. A difference
   // between two proposals, numeric or otherwise, doesn't tell us who is
   // right. Human corrections and unverified reviews never add a success.
-  if(line.model&&!binding.review?.draftOnly&&!reviewOnly&&!item.ok)
+  // Round 79 r7: a YAML result Flux could not confirm may still be valid
+  // YAML outside the subset it checks, so it earns nothing either way.
+  // A reply that also fails a requirement Flux can measure still counts.
+  const failing=item.checks.filter(x=>!x.ok);
+  const unconfirmed=/\.ya?ml$/i.test(t.path)&&failing.length>0&&failing.every(x=>typeof x.structure==='string');
+  if(line.model&&!binding.review?.draftOnly&&!reviewOnly&&!item.ok&&!unconfirmed)
     recordVerifiedOutcome({run,line:line.id,checkId:item.id,passed:false});
  }catch(e){
   pause('blocked',e.status?e.message:'Flux could not confirm the saved file. Inspect the copy and receipts.');
@@ -1013,6 +1143,17 @@ export function mountWorkbench(app,wrap){
  db.exec("CREATE TABLE IF NOT EXISTS work_items(key TEXT PRIMARY KEY,version INTEGER,project INTEGER,path TEXT,base TEXT,title TEXT,owner TEXT,contains TEXT,excludes TEXT,custom TEXT,reviewRequired INTEGER,updated INTEGER,status TEXT DEFAULT 'open',attempt INTEGER DEFAULT 0,run TEXT,room TEXT,review TEXT,proposal TEXT,draft TEXT,checks TEXT DEFAULT '[]',note TEXT DEFAULT '',receipt TEXT,after TEXT);"+
   "CREATE TABLE IF NOT EXISTS work_revisions(key TEXT,version INTEGER,snapshot TEXT,saved INTEGER,PRIMARY KEY(key,version));"+
   "UPDATE work_items SET status='stopped',note='Interrupted. Check the latest copy and receipts before continuing.' WHERE status='running';");
+ // Round 79 r6: a task whose run was cut off by a quit, and any failed or
+ // stopped task saved by an earlier build, never reopens as independent.
+ try{
+  const save=db.prepare("UPDATE work_items SET review=? WHERE key=? AND run=? AND status IN ('failed','stopped')");
+  for(const t of db.prepare("SELECT key,room,run,review FROM work_items WHERE status IN ('failed','stopped') AND run IS NOT NULL AND review IS NOT NULL").all()){
+   let review;
+   try{review=JSON.parse(t.review)}catch{continue}
+   const earned=unfinishedReview(review,t.room,t.run);
+   if(earned!==review)save.run(JSON.stringify(earned),t.key,t.run);
+  }
+ }catch{}
  db.exec("CREATE TABLE IF NOT EXISTS event_samples(project INTEGER PRIMARY KEY)");
  reconcilePastScores(db,id=>vault.savedProposals(id,receipt=>
    validPastNumber(id,receipt.path,receipt.before,receipt.comparison,null,receipt.team?.compared),
@@ -1090,7 +1231,13 @@ export function mountWorkbench(app,wrap){
  post('undo',undo);
  function undo(p,b){
   if(b.confirm!==true)fail('Confirm the private undo first.',403);
+  const undone=b.id&&vault.receipts(p).find(r=>r.id===b.id&&r.action==='apply');
   const receipt=vault.undo(p,b.id);
+  // Gate 1 (spec 3.5): an undone save keeps its original check record but
+  // stops counting as eligible model credit, now and after reopening.
+  // A change of mind is neutral: it is excluded, not recorded as a failure.
+  if(typeof undone?.proposalId==='string')
+   db.prepare('INSERT OR IGNORE INTO temp.unmatched_scores VALUES(?)').run(undone.proposalId);
   if(b.id)db.prepare("UPDATE work_items SET status='open',note='Undone. Save a new revision or check a new draft.',receipt=NULL,after=NULL,proposal=NULL,draft=NULL,review=NULL,checks='[]',attempt=attempt+1,updated=? WHERE project=? AND receipt=?").run(now(),p,b.id);
   return receipt;
  }

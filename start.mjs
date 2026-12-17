@@ -10,10 +10,12 @@ import {spawn} from 'node:child_process';
 const folder=realpathSync(fileURLToPath(new URL('.',import.meta.url)));
 const windows=process.platform==='win32';
 const old=Number(process.versions.node.split('.')[0])<24;
+// Preview continuity (round 79): the preview copy stores its data
+// inside its own folder (<copy>/PreviewData/workspace), never in the
+// installed Flux data folder. server/db.js
+// refuses that folder as well, whatever entry point opens the database.
 function defaultStorage(){
- const local=windows?process.env.LOCALAPPDATA:path.join(homedir(),'Library','Application Support');
- if(!local||!path.isAbsolute(local)||(windows&&!/^[a-z]:[\\/]/i.test(local)))throw new Error('A local app data folder is required.');
- return path.join(local,'FluxM1');
+ return path.join(path.dirname(folder),'PreviewData');
 }
 // Each OS account has one private M1 workspace. App movement, updates and
 // macOS launch path randomization must never switch the active project store.

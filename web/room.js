@@ -2,7 +2,7 @@
 'use strict';
 import {intelligence,paceLabel,resumeControls,localCheckText} from './pace.js';
 import {createWorkbench,previewIssueTitle,changeText,teamText,undoQuestion,exactCheckText,revisionCheckText,originLabel,comparisonText,needsReview,reviewLabel,reviewRationale,differenceView} from './workbench.js';
-import {installGuide} from './guide.js';
+
 import {audience} from './audience.js';
 import {isRecoveredReply,recoverySummary,canShowUndo,stoppedProgress} from './recovery.js';
 import {tabDrafts,draftOwner,currentOwner,projectLabel} from './drafts.js';
@@ -15,7 +15,7 @@ const time=n=>new Date(n).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'
 const mode=()=>$('mode').value;
 let workflowChoice=0;
 const roles={orchestrator:'Plans the work',builder:'Creates the draft',specialist:'Checks another angle',auditor:'Reviews the result'};
-const defaults={orchestrator:'codex',builder:'claude',specialist:'claude',auditor:'codex'};
+const defaults={orchestrator:'local',builder:'local',specialist:'local',auditor:'local'};
 const pages={
  home:['Conversation','M3 4h18v13H9l-6 4z M7 9h10 M7 13h6'],
  work:['Work','M4 3h12l4 4v14H4z M8 12l3 3 5-6'],
@@ -35,7 +35,7 @@ const samples=[
  ['Write an invitation','Draft a friendly invitation to a neighborhood book swap. Keep it under 60 words and mark anything I still need to fill in.'],
  ['Build a feature','Write a JavaScript function that removes duplicate tasks by ID. Include an example and three tests.']
 ];
-let state={threads:[],projects:[],decisions:[],agents:[],activity:[]}, opts={dark:false,dynamic:false,autonomy:'autonomous',internet:'approved',assignments:{...defaults}}, room=null;
+let state={threads:[],projects:[],decisions:[],agents:[],activity:[]}, opts={dark:false,dynamic:true,autonomy:'supervised',internet:'offline',dynamicScope:'local',assignments:{...defaults}}, room=null;
 let page='',project=null,agent=null,stream=null,version=0,plan=null,busy=false,write=Promise.resolve(),navigation={},owner=null,directTool=null;
 // The browser decides whether it can warn before leaving. Unsent
 // messages stay in this tab and never enter browser storage.
@@ -109,7 +109,7 @@ function save(previousScope=opts.dynamicScope){
 }
 let assignment=null;
 const work=createWorkbench({api,esc,go,notice,getSettings:()=>opts});
-const openGuide=installGuide({api,getSettings:()=>opts,saveSettings:patch=>localChange(patch,true),notice});
+const openGuide=()=>location.assign('/');
 const autonomyLabels={autonomous:'Autonomous',supervised:'Supervised',custom:'Custom'};
 const internetLabels={approved:'Ask before access',offline:'Offline',trusted:'Trusted sources'};
 const autonomyHelp={
@@ -121,27 +121,33 @@ function paintPolicies(){
  $('policy-link').textContent=autonomyLabels[opts.autonomy]+' · '+internetLabels[opts.internet]+' →';
  for(const el of document.querySelectorAll('[data-policies]')){
   const select=(key,label,options)=>'<label class="pick-local">'+label+'<select data-policy="'+key+'" '+(savingLocal?'disabled':'')+'>'+Object.entries(options).map(([k,v])=>'<option value="'+k+'" '+(opts[key]===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
-  el.innerHTML=select('autonomy','Work approvals',autonomyLabels)+'<p class="note">'+esc(autonomyHelp[opts.autonomy])+' Changes flagged as sensitive need your approval.</p>'+
-   select('internet','Internet access',internetLabels)+'<p class="note">Offline blocks hosted AI. Ask before access and Trusted sources are saved for future web tools. Model turns cannot browse. Hosted AI exchanges need approval. Manual downloads happen outside Flux.</p>';
+  el.innerHTML=select('autonomy','Work approvals',{supervised:autonomyLabels.supervised})+'<p class="note">'+esc(autonomyHelp[opts.autonomy])+' Changes flagged as sensitive need your approval.</p>'+
+   select('internet','Internet access',{offline:internetLabels.offline})+'<p class="note">This preview keeps every model turn on this Mac. Review each task before starting it.</p>';
  }
 }
+// Round 79 r7: a draft hold. The team writes a draft to read and Flux never
+// saves it, so the preview never presents it as something that can be saved.
+const heldDraft=a=>a?.draftHold===true;
+const heldLabel=a=>heldDraft(a)?{...a,needsRevision:true}:a;
+const heldText=a=>'Review only. Nothing will be saved. The team writes a draft for you to read.'+(typeof a?.question==='string'&&a.question?' '+a.question:'');
 function reviewDetails(p){
  const r=p.review;
  if(!r?.label||!r.complexity||!r.risk)return '';
- const items=[r.task&&title(r.task),reviewLabel(r,null,false,p.assignment),title(r.risk)+' risk'].filter(Boolean);
+ const items=[r.task&&title(r.task),reviewLabel(r,null,false,heldLabel(p.assignment)),title(r.risk)+' risk'].filter(Boolean);
  return '<div class="review-details"><strong>'+items.map(esc).join(' · ')+'</strong>'+
-  '<p>'+esc(reviewRationale(r,p.assignment))+'</p><small>'+[title(r.complexity)+' task',p.assignment?.needsRevision?'Chat only':p.draftOnly?'You decide before saving':autonomyLabels[p.autonomy],internetLabels[p.internet]].filter(Boolean).map(esc).join(' · ')+'</small></div>';
+  '<p>'+esc(heldDraft(p.assignment)?heldText(p.assignment):reviewRationale(r,p.assignment))+'</p><small>'+[title(r.complexity)+' task',p.assignment?.needsRevision?'Chat only':heldDraft(p.assignment)?'Review only':p.draftOnly?'You decide before saving':autonomyLabels[p.autonomy],internetLabels[p.internet]].filter(Boolean).map(esc).join(' · ')+'</small></div>';
 }
 function countTurns(turns) {
  const local=turns.filter(t=>t.provider==='local').length;
  return {local,online:turns.length-local};
 }
 function recipient(t){
- return t.provider==='local'?'Local · '+esc(t.model||'Ollama'):esc(title(t.provider));
+ return t.provider==='local'?'Local · '+esc(t.model||'LM Studio'):esc(title(t.provider));
 }
 function fileEffect(p){
  if(!p.assignment)return '';
  if(p.assignment.needsRevision)return '<p class="team-effect">Review only. Nothing will be saved. The team will answer in chat.</p>';
+ if(heldDraft(p.assignment))return '<p class="team-effect">'+esc(heldText(p.assignment))+'</p>';
  const pending=p.review?.requiresHuman||p.assignment.reviewRequired||p.autonomy==='supervised';
  const what=p.review?.accessChange?'This may change who can view or edit data. Review the permissions before saving.':pending?'You review the edit before Flux can save a private copy.':
    p.autonomy==='custom'?'Only a builder with task permission can save a checked private copy.':
@@ -220,7 +226,7 @@ function routeSummary(){
  if(opts.dynamic&&opts.dynamicScope==='mixed'){
    $('privacy').textContent=mode()==='solo'?'Hybrid in Solo uses only one installed model.':'Hybrid team. Hosted providers can receive your text, selected history and local replies.';return;
  }
- $('privacy').textContent=local===keys.length?'All roles use '+opts.localModel+' through Ollama on this computer.':
+ $('privacy').textContent=local===keys.length?'All roles use '+opts.localModel+' through LM Studio on this computer.':
  local?'Hybrid team. Your request goes online. Review which local replies go with it.':
  opts.dynamic?'Dynamic selection uses Codex and Claude. Review the team before sending.':
  'Review the exact text and selected providers before sending.';
@@ -229,7 +235,7 @@ function paintLocal(){
  paintPolicies();
  const scopeLabel=opts.dynamic?'Choose agents from':'Manual provider access';
  const scope='<label class="pick-local">'+scopeLabel+'<select data-scope aria-label="'+scopeLabel+'" '+(savingLocal||busy?'disabled':'')+'>'+
-   [['hosted',opts.dynamic?'Codex and Claude':'Online allowed'],['local','Local only'],['first','Local first (ask to switch)'],['mixed','Hybrid']].map(([k,v])=>
+   [['local','Local only']].map(([k,v])=>
       '<option value="'+k+'" '+(opts.dynamicScope===k?'selected ':'')+(k!=='hosted'&&!opts.localEnabled&&opts.dynamicScope!==k?'disabled':'')+'>'+v+'</option>').join('')+'</select></label>';
  const block='<label class="flip">Local models <button class="switch" data-local-power role="switch" aria-label="Local models" aria-checked="'+!!opts.localEnabled+'" '+(savingLocal?'disabled':'')+'></button></label>';
  const models=[...new Set([opts.localModel,...choices].filter(Boolean))];
@@ -237,16 +243,14 @@ function paintLocal(){
  const savedState=memoryLimited?'Needs more memory':checkedChoices?'Saved model unavailable':'Refresh to check this model';
  const explainFit=unavailable(opts.localModel)?'<span class="model-fit" role="status">'+savedState+'</span>':'';
  const using=opts.localEnabled&&opts.localModel&&!opts.dynamic&&rosterKeys().length&&rosterKeys().every(k=>manualAssignments()[k]==='local');
- const picker='<label class="pick-local">Installed Ollama model<select data-choose-local aria-label="Installed Ollama model" '+(checking||savingLocal||!models.length?'disabled':'')+'><option value="">Choose a model</option>'+models.map(m=>'<option '+(opts.localModel===m?'selected ':'')+(unavailable(m)?'disabled ':'')+'value="'+esc(m)+'">'+esc(m)+'</option>').join('')+'</select>'+explainFit+'</label>';
+ const picker='<label class="pick-local">Installed LM Studio model<select data-choose-local aria-label="Installed LM Studio model" '+(checking||savingLocal||!models.length?'disabled':'')+'><option value="">Choose a model</option>'+models.map(m=>'<option '+(opts.localModel===m?'selected ':'')+(unavailable(m)?'disabled ':'')+'value="'+esc(m)+'">'+esc(m)+'</option>').join('')+'</select>'+explainFit+'</label>';
  const actions='<div class="local-actions"><button class="btn" data-local-refresh '+(checking||savingLocal?'disabled':'')+'>'+(checking?'Looking…':'Refresh list')+'</button>'+(opts.localModel&&!opts.dynamic?'<button class="btn primary" data-all-local '+(checking||savingLocal||unavailable(opts.localModel)?'disabled':'')+'>'+(using&&!unavailable(opts.localModel)?'All roles local ✓':'Use for all roles')+'</button>':'')+'</div>';
- const help=localScope()&&!opts.localEnabled?'Local models are paused. Online models are still blocked. Turn Local models back on to resume, or select Online allowed under Manual provider access and review a new run.':
- localScope()&&!opts.dynamic?(opts.localModel?'Every role stays local. ':'Choose an installed model or use dynamic selection. ')+'Online help requires changing provider access and approving a new preview.':
- !opts.localEnabled?'Enable installed Ollama models to use local or mixed teams.':
- opts.dynamic?({hosted:'Only Codex and Claude are selected. Choose Local only to keep the team on this computer.',first:'Start on this computer. For online help, change provider access and approve a new preview.',local:'Flux checks available memory before each turn. A preferred model can break ties. No automatic online backup.',mixed:'Local and hosted agents can share replies. Solo uses a local model. Review the lineup before sending.'})[opts.dynamicScope]:
- using?'All roles use the selected local model.':opts.localModel?'Choose Local for individual roles or assign the model to everyone.':'Choose an installed chat model or enable Dynamic agent selection.';
+ const help=!opts.localEnabled?'Local access is paused. Set up LM Studio on the Mac setup page.':
+   opts.dynamic?'Flux chooses a model for each role that fits on this Mac. Review each choice before running.':
+   using?'All roles use your chosen local model.':'Choose a local model or turn on automatic selection.';
  for(const el of document.querySelectorAll('[data-local-panel]')){
    el.hidden=el.closest('#slip')&&(!!room?.active||mode()==='tools');
-   el.innerHTML=block+scope+(opts.localEnabled?picker.replace('Installed Ollama model<select',opts.dynamic?'Preferred model (optional)<select':'Installed Ollama model<select').replace('Choose a model',opts.dynamic?'Automatic':'Choose a model')+actions:'')+'<div class="note">'+esc(help)+'</div><div class="local-message" role="status">'+esc(localMsg)+'</div>';
+   el.innerHTML=block+scope+(opts.localEnabled?picker.replace('Installed LM Studio model<select',opts.dynamic?'Automatic selection<select disabled':'Installed LM Studio model<select').replace('Choose a model',opts.dynamic?'Automatic':'Choose a model')+actions:'')+'<div class="note">'+esc(help)+'</div><div class="local-message" role="status">'+esc(localMsg)+'</div>';
  }
 }
 async function refreshLocal(){
@@ -258,7 +262,7 @@ async function refreshLocal(){
   choices=models;checkedChoices=true;memoryLimited=!!savedNeedsMemory;
   if(memoryLimited)localMsg=opts.dynamic&&choices.length?'Flux can use a smaller model.':'Close unused apps or choose a smaller model.';
   else if(hint)localMsg=hint;
-  else if(!models.length)localMsg='No eligible models found. Install a compatible chat model in Ollama and refresh.';
+  else if(!models.length)localMsg='No models available. Open Mac setup for details.';
   else if(opts.localModel&&!choices.includes(opts.localModel))localMsg='The saved model is unavailable. Choose another one.';
  }catch(e){choices=[];checkedChoices=false;memoryLimited=false;if(opts.localEnabled)localMsg=e.message}
  finally{checking=false;paintLocal();routeSummary()}
@@ -269,6 +273,7 @@ async function localChange(patch,fromGuide=false){
    return;
  }
  const previous=copySettings(),previousMode=mode(),choice=workflowChoice,screen=version;
+ if(patch.localEnabled===true&&!opts.localModel)patch.dynamic=true;
  if(patch.localEnabled===true&&!Object.hasOwn(opts,'localEnabled')){localMsg='Reopen Flux to load local model support.';paintLocal();if(fromGuide)throw new Error(localMsg);return}
  savingLocal=true;localMsg='';
  if(Object.hasOwn(patch,'localModel')){memoryLimited=false;notice('')}
@@ -748,7 +753,7 @@ function lineup(){
  $('auto').hidden=!!live||tools;$('why').textContent=live?run.meta.reason:tools?'These tools use fixed steps on this computer. No AI or account required.':auto?({local:'The team uses installed models only.',first:'Stay local unless you switch to a hosted team.',mixed:'Review local and hosted roles before sending.',hosted:'Flux matches the task to Codex and Claude.'})[opts.dynamicScope]:'Turn this on to let Flux choose who does what for each request.';
  if(live){
    const replies=room.messages.filter(m=>m.run===live&&m.provider!=='you');
-   $('lineup').innerHTML=current.map((t,i)=>'<div class="member"><i>'+t.stage+'</i><b>'+t.role+'<small>'+(t.provider==='local'?'Local · '+esc(t.model||'Ollama'):title(t.provider))+'</small></b><span>'+(replies[i]?.meta.queued?'Queued':({done:'✓ Done',running:'Live'}[replies[i]?.state]||'Next'))+'</span></div>').join('');
+   $('lineup').innerHTML=current.map((t,i)=>'<div class="member"><i>'+t.stage+'</i><b>'+t.role+'<small>'+(t.provider==='local'?'Local · '+esc(t.model||'LM Studio'):title(t.provider))+'</small></b><span>'+(replies[i]?.meta.queued?'Queued':({done:'✓ Done',running:'Live'}[replies[i]?.state]||'Next'))+'</span></div>').join('');
    $('turns').textContent=run.meta.dynamic?'Dynamic selection':'Manual selection';
    return;
  }
@@ -900,7 +905,9 @@ function message(m,final,assigned,changed){
  else if(!m.body&&!ok&&m.state!=='running'&&!stopped)content+='<small>No public reply was received.</small>';
  if(hosted&&m.meta.pace)content+='<small>Requested · '+esc(paceLabel(m.meta.pace))+'</small>';
  if(m.model||!ok)content+='<small>'+esc([m.model,stopped?'Stopped':!ok&&title(m.state)].filter(Boolean).join(' · '))+'</small>';
- if(m.meta.turns)content+=reviewDetails(m.meta)+'<details><summary>'+(m.meta.dynamic?'Dynamic':'Manual')+' team · '+m.meta.turns.length+(m.meta.turns.length===1?' turn · ':' turns · ')+m.meta.history+' prior messages</summary>'+esc(m.meta.reason)+'<p>'+m.meta.turns.map(t=>t.stage+'. '+esc(t.role)+' · '+(t.provider==='local'?'Local · '+esc(t.model||'Ollama'):title(t.provider))+(t.pace?' · '+esc(paceLabel(t.pace))+' requested':'')).join('<br>')+'</p></details>';
+ if(m.meta.turns)content+=reviewDetails(m.meta)+'<details><summary>'+(m.meta.dynamic?'Dynamic':'Manual')+' team · '+m.meta.turns.length+(m.meta.turns.length===1?' turn · ':' turns · ')+m.meta.history+' prior messages</summary>'+esc(m.meta.reason)+'<p>'+m.meta.turns.map(t=>t.stage+'. '+esc(t.role)+' · '+(t.provider==='local'?'Local · '+esc(t.model||'LM Studio'):title(t.provider))+(t.pace?' · '+esc(paceLabel(t.pace))+' requested':'')).join('<br>')+'</p>'+
+   (Array.isArray(m.meta.selection)&&m.meta.selection.length?'<p>'+m.meta.selection.map(s=>s.stage+'. '+esc(s.role)+' · Why: '+esc(s.why||'')+
+     (Array.isArray(s.excluded)&&s.excluded.length?' Not chosen: '+s.excluded.map(x=>esc(x.name)+' ('+esc(x.reason)+')').join('; ')+'.':'')).join('<br>')+'</p>':'')+'</details>';
  if(ok&&m.provider==='local'&&m.meta.localMemory)content+=localMemoryDetails(m.meta.localMemory);
  if(m.meta.log)content+='<small>'+esc(m.meta.log.join(' · '))+'</small>';
  if(ok&&(hosted||m.meta.artifact||m.meta.decisionId)){
@@ -958,12 +965,12 @@ function download(name,text){
 function extra(){
  const items={
   tools:'<p>Use a built-in tool without sending anything to an AI provider.</p>'+[['plan','Create a project plan'],['review','Review a text file'],['status','Check project progress'],['memory','Propose a memory']].map(([k,t])=>'<article><button class="link" data-tool="'+k+'">'+t+' →</button></article>').join('')+'<p><a href="#practice">Explore practice examples →</a></p>',
-  models:'<article class="local-panel" data-local-panel></article><p>Codex uses your signed-in ChatGPT subscription. Claude uses your Claude.ai subscription through Claude Code. Flux checks the selected accounts when you review a run.</p><p>Local roles use your selected installed model. API keys and automatic downloads are disabled. Agent profiles in Studio are templates for built-in tasks.</p><p><a href="#home">Assign agents →</a></p><p><a href="#catalog">View model tools →</a></p>',
+  models:'<article class="local-panel" data-local-panel></article><p>This preview uses LM Studio on this Mac. Project memory is optional and stays with its project.</p><p><a href="/">Open Mac setup and project memory →</a></p><p><a href="#home">Assign agents →</a></p><p><a href="#catalog">View model tools →</a></p>',
   activity:state.activity.map(t=>'<article><small>'+esc(new Date(t.created).toLocaleString())+'</small>'+esc(t.text)+'</article>').join('')||'<p>Activity will appear here after your first task.</p>',
   settings:'<article><button type="button" data-team-guide class="btn">Set up models →</button></article><article class="local-panel policy-choices" data-policies></article>'+['dark','dynamic'].map(k=>'<article><label class="flip">'+(k==='dark'?'Dark mode':'Dynamic agent selection')+'<button class="switch" role="switch" aria-label="'+(k==='dark'?'Dark mode':'Dynamic agent selection')+'" data-pref="'+k+'"></button></label></article>').join('')+'<article class="local-panel" data-local-panel></article><article><a href="#preferences">Team settings →</a></article><article><a href="#setup">Set up a team →</a></article><article><a href="#models">Model connections →</a></article>',
   practice:'<article><h3>Practice with a sample team</h3><p>Watch a sample team catch a mistake, check the correction and undo it. Simulated replies stay in a new tab. No account or AI needed.</p><a href="/team-practice.html" target="_blank" rel="noopener noreferrer">Practice with a sample team ↗</a></article>'+
     '<article><h3>Make a private copy</h3><p>Open Work and choose <b>Try a sample project</b> to save and undo a change on this computer.</p><a href="#work">Open Work →</a></article>'+
-    '<article><details><summary>Original paperwork examples</summary><p>These older examples use a separate Flux installation for sample paperwork, approvals, jobs and receipts. That installation is not included here. Use this link only if you already have the original Flux examples running on this computer.</p><a href="http://127.0.0.1:4891/" target="_blank" rel="noopener noreferrer">Open original examples ↗</a></details></article>'
+    '<article><details><summary>More examples</summary><p>See how a team reviews and corrects a draft in the included offline example.</p><a href="/team-practice.html" target="_blank" rel="noopener noreferrer">Open the example ↗</a></details></article>'
  };
  $('extra').innerHTML='<h2>'+esc(pages[page]?.[0]||names[page])+'</h2>'+(Object.hasOwn(items,page)?items[page]:'');
  apply();paintLocal();
@@ -1119,7 +1126,7 @@ function confirmPreview(p){
  const why='<details class="team-why"><summary>Why this team?</summary>'+reviewDetails(p)+
    '<p>'+esc(p.reason)+'</p>'+p.turns.map(t=>'<p><b>'+esc(t.role)+'</b> · '+esc(t.task)+'</p>').join('')+'</details>';
  const memoryNote=p.turns.some(t=>t.provider==='local')?
-  '<details class="team-why"><summary>Local memory checks</summary><p>Flux saves the model count and combined size reported by Ollama before and after each local reply. Only totals are kept with the reply. They stay out of agent prompts. Flux waits up to 0.2 seconds for each reading.</p></details>':'';
+  '<details class="team-why"><summary>Local memory checks</summary><p>Flux saves the loaded model count and combined model file sizes from LM Studio before and after each reply. These totals do not measure peak memory. Only totals are kept with the reply. They stay out of agent prompts. Flux waits up to 0.2 seconds for each reading.</p></details>':'';
  const label=p.review?.task?title(p.review.task):'General';
  const online=p.turns.filter(t=>t.provider!=='local').length;
  const usesCodex=p.turns.some(t=>t.provider==='codex');
@@ -1130,7 +1137,7 @@ function confirmPreview(p){
  const overview='<div class="team-budget">'+count+paused+'</div>';
  const destination=p.project?'<div class="team-file">Project · '+esc(projectCaption(p.project))+'</div>':'';
  $('plan').innerHTML=overview+destination+previewScope(p,view)+titleLine+request+full+earlierMessages(p)+recoveryPreview(p)+plannedRoles(p,view)+'<div class="team-judgment">'+
-    [label,reviewLabel(p.review,null,false,p.assignment),p.assignment?.needsRevision?'Chat only':p.draftOnly?'Draft only':p.autonomy&&autonomyLabels[p.autonomy]].filter(Boolean).map(esc).join(' · ')+'</div>'+
+    [label,reviewLabel(p.review,null,false,heldLabel(p.assignment)),p.assignment?.needsRevision?'Chat only':heldDraft(p.assignment)?'Review only':p.draftOnly?'Draft only':p.autonomy&&autonomyLabels[p.autonomy]].filter(Boolean).map(esc).join(' · ')+'</div>'+
     fileEffect(p)+'<div id="intelligence"></div>'+localVersion+why+memoryNote;
  const showSpeed=n=>{
    $('speed-note').textContent=n?'Fast speed on '+n+(n===1?' turn.':' turns.')+' ChatGPT Pro uses 2.5× Standard allowance (Dec 2026). Check credits in Codex → Settings → Usage & billing.':'';
@@ -1366,7 +1373,7 @@ $('date').textContent=new Date().toLocaleDateString([],{weekday:'short',month:'s
 try{opts.dark=localStorage.getItem('fluxTheme')==='dark'}catch{}
 apply();
 api('room').then(data=>{
- settingsStamp=data.settingsStamp;state=data;opts={dynamicScope:'hosted',...opts,...data.settings,assignments:{...defaults,...data.settings.assignments}};
+ settingsStamp=data.settingsStamp;state=data;opts={dynamicScope:'local',...opts,...data.settings,assignments:{...defaults,...data.settings.assignments}};
  apply();
  return route().then(()=>{
    if(page==='home'&&!room&&!data.threads.length&&!data.projects.length&&!data.settings.assignments&&

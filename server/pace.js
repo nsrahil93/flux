@@ -9,12 +9,13 @@ const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 export function localVersion(row){
   if(!Number.isSafeInteger(row?.size)||row.size<=0)return undefined;
   const digest=typeof row.digest==='string'&&/^[0-9a-f]{64}$/.test(row.digest)?row.digest:null;
-  return {size:row.size,...(digest?{digest}:{})};
+  const descriptor=typeof row.descriptor==='string'&&/^[0-9a-f]{64}$/.test(row.descriptor)?row.descriptor:null;
+  return {size:row.size,...(digest?{digest}:{}),...(descriptor?{descriptor}:{})};
 }
 export function sameLocalVersion(previous,row){
   if(!previous)return true; // An older checkpoint may only contain the name.
   const current=localVersion(row);
-  return !!current&&previous.size===current.size&&(!previous.digest||previous.digest===current.digest);
+  return !!current&&previous.size===current.size&&(!previous.descriptor||previous.descriptor===current.descriptor)&&(!previous.digest||previous.digest===current.digest);
 }
 
 export function optionsFor(turn,status){
